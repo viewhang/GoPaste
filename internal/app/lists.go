@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
@@ -21,22 +22,27 @@ func (a *App) tabs() []types.Tab {
 // currentTab 返回当前选中的列表
 func (a *App) currentTab() types.Tab {
 	tabs := a.tabs()
-	if a.tab >= 0 && a.tab < len(tabs) {
-		return tabs[a.tab]
+	if a.tab.Peek() >= 0 && a.tab.Peek() < len(tabs) {
+		return tabs[a.tab.Peek()]
 	}
 	return tabs[0]
 }
 
 // moveTab 切换相邻列表并重置记录选择与滚动位置，到达首尾时停止
 func (a *App) moveTab(delta int) {
-	tab := clampInt(a.tab+delta, 0, len(a.settings.CustomTabs))
-	if tab == a.tab {
+	tab := clampInt(a.tab.Peek()+delta, 0, len(a.settings.CustomTabs))
+	if tab == a.tab.Peek() {
 		return
 	}
-	a.tab, a.sel = tab, 0
-	a.vis = a.filtered()
-	a.list.ScrollIntoView(0)
-	a.strip.X = 0
+	a.tab.Set(tab)
+	a.resetSelection()
+}
+
+// resetSelection 将两种面板的选择与滚动位置一并移回首条
+func (a *App) resetSelection() {
+	a.sel.Set(0)
+	a.listScroll.ScrollTo(0, 0)
+	a.scrollStrip(0)
 }
 
 // ruleExtensions 解析由逗号或空白分隔的文件扩展名
@@ -73,10 +79,7 @@ func (a *App) editTab(tab types.Tab) {
 		}
 		okText = locales.Create
 	}
-	a.prompt = &promptState{title: title, label: locales.ListName, value: tab.Name, okText: okText, tab: &tab}
-	if a.win != nil {
-		a.win.Invalidate()
-	}
+	a.prompt.Set(&promptState{title: title, label: locales.ListName, value: tab.Name, okText: okText, tab: &tab, err: ui.NewSignal("")})
 }
 
 // saveTab 校验并保存列表名称与规则，新列表保存后自动选中
@@ -117,13 +120,11 @@ func (a *App) saveTab(tab types.Tab, name string) error {
 		}
 	})
 	if creating {
-		a.tab = len(a.tabs()) - 1
-		a.query = ""
+		a.tab.Set(len(a.tabs()) - 1)
+		a.query.Set("")
 	}
-	a.sel = 0
-	a.vis = a.filtered()
-	a.list.ScrollIntoView(0)
-	a.strip.X = 0
+	a.resetSelection()
+	a.filtered()
 	return nil
 }
 
@@ -147,27 +148,25 @@ func (a *App) deleteTab(tab types.Tab) {
 		}
 		a.reload()
 	}
-	a.tab = 0
+	a.tab.Set(0)
 	for i, remaining := range a.tabs() {
 		if remaining.ID == selected {
-			a.tab = i
+			a.tab.Set(i)
 			break
 		}
 	}
-	a.sel = 0
-	a.vis = a.filtered()
-	a.list.ScrollIntoView(0)
-	a.strip.X = 0
+	a.resetSelection()
+	a.filtered()
 }
 
 // tabMenu 提供用户列表的编辑与删除操作
 func (a *App) tabMenu(m *ui.Menu, tab types.Tab) {
-	if m.Item(locales.EditList()).Chosen() {
+	m.Item(locales.EditList()).OnClick(func() {
 		a.later(func() { a.editTab(tab) })
-	}
-	if m.Item(locales.DeleteList()).Chosen() {
+	})
+	m.Item(locales.DeleteList()).OnClick(func() {
 		a.later(func() { a.deleteTab(tab) })
-	}
+	})
 }
 
 // listDropTarget 高亮普通列表的拖入状态并在放下记录后移动归属
@@ -175,12 +174,14 @@ func (a *App) listDropTarget(chip ui.Element, p palette, tab types.Tab) {
 	if tab.ID == "all" || tab.Smart {
 		return
 	}
-	if r, over := ui.DragOver[*types.Record](chip); over && r.ListID != tab.ID {
-		chip.Background(p.accentSoft).InsetShadow(0, 0, 0, 2, p.accentLine)
-	}
-	if r, dropped := ui.Drop[*types.Record](chip); dropped && r.ListID != tab.ID {
-		a.later(func() { a.moveToList(r, tab) })
-	}
+	over := ui.NewSignal(false)
+	chip.Style(style.When(over, style.Background(p.accentSoft), style.Shadow(style.BoxShadow{Spread: 2, Color: p.accentLine, Inset: true})))
+	chip.OnDragOver(func(r *types.Record, inside bool) { over.Set(inside && r.ListID != tab.ID) })
+	chip.OnDrop(func(r *types.Record, _ ui.Point) {
+		if r.ListID != tab.ID {
+			a.moveToList(r, tab)
+		}
+	})
 }
 
 // moveToList 将记录移入指定普通列表或从普通列表移出
@@ -199,55 +200,60 @@ func (a *App) moveToList(r *types.Record, tab types.Tab) {
 		return
 	}
 	a.reload()
-	a.vis = a.filtered()
+	a.filtered()
 	a.clampSel()
 	a.notify(locales.MovedToList(tab.Name))
 }
 
 // listRules 使用统一底色的表单控件显示智能列表的匹配方式、规则编辑与增删入口
-func (a *App) listRules(c *ui.Context, ps *promptState) {
+func (a *App) listRules(ps *promptState) {
 	mode := 0
 	if ps.tab.MatchAny {
 		mode = 1
 	}
-	a.themeControl(c, ui.Segmented(c, &mode, locales.MatchAll(), locales.MatchAny())).Label(locales.MatchMode())
-	ps.tab.MatchAny = mode == 1
-	remove := -1
-	for i := range ps.tab.Rules {
-		rule := &ps.tab.Rules[i]
-		ui.Row(c).Key(i).Gap(6).AlignItems(ui.Center).Children(func() {
-			fields := []types.RuleField{types.RuleKind, types.RuleExtension, types.RuleKeyword}
-			labels := []string{locales.RuleKind(), locales.RuleExtension(), locales.RuleKeyword()}
-			choice := labels[slices.Index(fields, rule.Field)]
-			a.themeControl(c, ui.Select(c, &choice, labels)).Width(112).Label(locales.RuleTypeLabel(i + 1))
-			if field := fields[slices.Index(labels, choice)]; field != rule.Field {
-				rule.Field, rule.Value = field, ""
-				if field == types.RuleKind {
-					rule.Value = string(types.KindText)
+	match := ui.NewSignal(mode)
+	a.themeControl(ui.Segmented(match, locales.MatchAll(), locales.MatchAny()).Element).Label(locales.MatchMode()).OnChange(func() { ps.tab.MatchAny = match.Peek() == 1 })
+	// 仅在规则结构改变时重建表单，输入文字时保留焦点与光标
+	revision := ui.NewSignal(0)
+	refresh := func() { revision.Set(revision.Peek() + 1) }
+	ui.DynamicOn(revision.Get, func(_ int) {
+		for i := range ps.tab.Rules {
+			rule := &ps.tab.Rules[i]
+			ui.Row().Key(i).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				fields := []types.RuleField{types.RuleKind, types.RuleExtension, types.RuleKeyword}
+				labels := []string{locales.RuleKind(), locales.RuleExtension(), locales.RuleKeyword()}
+				choice := ui.NewSignal(labels[slices.Index(fields, rule.Field)])
+				a.themeControl(ui.Select(choice, labels)).Style(style.Width(112)).Label(locales.RuleTypeLabel(i + 1)).OnChange(func() {
+					rule.Field, rule.Value = fields[slices.Index(labels, choice.Peek())], ""
+					if rule.Field == types.RuleKind {
+						rule.Value = string(types.KindText)
+					}
+					refresh()
+				})
+				if rule.Field == types.RuleKind {
+					kinds := []types.Kind{types.KindText, types.KindImage, types.KindLink, types.KindColor, types.KindFile}
+					labels := []string{locales.TextKind(), locales.ImageKind(), locales.LinkKind(), locales.ColorKind(), locales.FileKind()}
+					kind := ui.NewSignal(labels[slices.Index(kinds, types.Kind(rule.Value))])
+					a.themeControl(ui.Select(kind, labels)).Style(style.Grow(1)).Label(locales.RuleValueLabel(i + 1)).OnChange(func() {
+						rule.Value = string(kinds[slices.Index(labels, kind.Peek())])
+					})
+				} else {
+					placeholder := locales.Keyword()
+					if rule.Field == types.RuleExtension {
+						placeholder = locales.ExtensionExample()
+					}
+					value := ui.NewSignal(rule.Value)
+					a.themeTextInput(value).Placeholder(placeholder).OnChange(func() { rule.Value = value.Peek() }).Style(style.Grow(1)).Label(locales.RuleValueLabel(i + 1))
 				}
-			}
-			if rule.Field == types.RuleKind {
-				kinds := []types.Kind{types.KindText, types.KindImage, types.KindLink, types.KindColor, types.KindFile}
-				labels := []string{locales.TextKind(), locales.ImageKind(), locales.LinkKind(), locales.ColorKind(), locales.FileKind()}
-				kind := labels[slices.Index(kinds, types.Kind(rule.Value))]
-				a.themeControl(c, ui.Select(c, &kind, labels)).Grow(1).Label(locales.RuleValueLabel(i + 1))
-				rule.Value = string(kinds[slices.Index(labels, kind)])
-			} else {
-				placeholder := locales.Keyword()
-				if rule.Field == types.RuleExtension {
-					placeholder = locales.ExtensionExample()
-				}
-				a.themeTextInput(c, &rule.Value).Grow(1).Placeholder(placeholder).Label(locales.RuleValueLabel(i + 1))
-			}
-			if a.themeButton(c, "×").Label(locales.RemoveRuleLabel(i + 1)).Clicked() {
-				remove = i
-			}
-		})
-	}
-	if remove >= 0 {
-		ps.tab.Rules = slices.Delete(ps.tab.Rules, remove, remove+1)
-	}
-	if a.themeButton(c, locales.AddRule()).Clicked() {
+				a.themeButton("×").Label(locales.RemoveRuleLabel(i + 1)).OnClick(func() {
+					ps.tab.Rules = slices.Delete(ps.tab.Rules, i, i+1)
+					refresh()
+				})
+			})
+		}
+	})
+	a.themeButton(locales.AddRule()).OnClick(func() {
 		ps.tab.Rules = append(ps.tab.Rules, types.ListRule{Field: types.RuleKeyword})
-	}
+		refresh()
+	})
 }

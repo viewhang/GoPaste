@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
@@ -15,96 +16,86 @@ import (
 )
 
 // settingsPrivacy 显示排除应用及机密内容、空白文本与图片大小规则
-func (a *App) settingsPrivacy(c *ui.Context, p palette) {
-	ui.Column(c).Gap(20).Children(func() {
-		a.settingsExcludedApps(c, p)
-		ui.Column(c).Gap(8).Children(func() {
-			sectionTitle(c, p, locales.OtherRules())
-			a.card(c, p).Children(func() {
-				confidential := a.settings.ExcludeConfidential
-				settingRow(c, p, locales.ExcludeConfidential(), "", func() {
-					a.themeSwitch(c, &confidential).Label(locales.ExcludeConfidential())
+func (a *App) settingsPrivacy(p palette) {
+	ui.Column().Style(style.Gap(20)).Children(func() {
+		a.settingsExcludedApps(p)
+		ui.Column().Style(style.Gap(8)).Children(func() {
+			sectionTitle(p, locales.OtherRules())
+			a.card(p).Children(func() {
+				a.settingSwitch(p, locales.ExcludeConfidential(), "", func(s *types.Settings) *bool { return &s.ExcludeConfidential })
+				ui.Divider()
+				a.settingSwitch(p, locales.ExcludeWhitespace(), "", func(s *types.Settings) *bool { return &s.ExcludeWhitespace })
+				ui.Divider()
+				settingRow(p, locales.ImageSizeLimit(), locales.ImageSizeLimitHint(), func() {
+					limit := ui.NewSignal(float64(a.settings.ImageLimitMiB))
+					a.themeNumberInput(limit, 0, 65536, 1, locales.ImageSizeLimit()).OnChange(func() { a.setSetting(func(s *types.Settings) { s.ImageLimitMiB = int(limit.Peek()) }) })
+					ui.Text("MiB").Style(style.MarginStart(6), style.TextColor(p.muted))
 				})
-				if confidential != a.settings.ExcludeConfidential {
-					a.setSetting(func(s *types.Settings) { s.ExcludeConfidential = confidential })
-				}
-				ui.Divider(c)
-				whitespace := a.settings.ExcludeWhitespace
-				settingRow(c, p, locales.ExcludeWhitespace(), "", func() {
-					a.themeSwitch(c, &whitespace).Label(locales.ExcludeWhitespace())
-				})
-				if whitespace != a.settings.ExcludeWhitespace {
-					a.setSetting(func(s *types.Settings) { s.ExcludeWhitespace = whitespace })
-				}
-				ui.Divider(c)
-				limit := float64(a.settings.ImageLimitMiB)
-				settingRow(c, p, locales.ImageSizeLimit(), locales.ImageSizeLimitHint(), func() {
-					a.themeNumberInput(c, &limit, 0, 65536, 1).Label(locales.ImageSizeLimit())
-					ui.Text(c, "MiB").MarginStart(6).TextColor(p.muted)
-				})
-				if int(limit) != a.settings.ImageLimitMiB {
-					a.setSetting(func(s *types.Settings) { s.ImageLimitMiB = int(limit) })
-				}
 			})
 		})
 	})
 }
 
 // settingsExcludedApps 显示交替底色的应用单选列表与底部添加、移除按钮
-func (a *App) settingsExcludedApps(c *ui.Context, p palette) {
-	var apps []types.ExcludedApp
-	for _, app := range a.settings.ExcludedApps {
-		if app.Path = excludedAppPath(app, a.installedApps); app.Path != "" {
-			apps = append(apps, app)
+func (a *App) settingsExcludedApps(p palette) {
+	selected := ui.NewSignal("")
+	apps := ui.NewMemoFunc(func() []types.ExcludedApp {
+		a.preferences.Get()
+		installed := a.installedApps.Get()
+		var apps []types.ExcludedApp
+		for _, app := range a.settings.ExcludedApps {
+			if app.Path = excludedAppPath(app, installed); app.Path != "" {
+				apps = append(apps, app)
+			}
 		}
-	}
-	ui.Column(c).Gap(8).Children(func() {
-		sectionTitle(c, p, locales.ExcludedApps())
-		box := ui.Column(c).Radius(8).Border(1, p.border).Background(p.bg).Clip()
-		selected := ui.Local(box, "selected", func() int { return -1 })
-		state := ui.Local(box, "list", func() ui.ListState { return ui.ListState{} })
-		state.Selected = selected
-		state.Key = func(i int) any { return apps[i].ID }
-		state.Label = func(i int) string { return apps[i].Name }
+		return apps
+	}, slices.Equal[[]types.ExcludedApp])
+	ui.Column().Style(style.Gap(8)).Children(func() {
+		sectionTitle(p, locales.ExcludedApps())
+		box := ui.Column().Style(style.Radius(8), style.BorderWidth(1), style.BorderColor(p.border), style.Background(p.bg), style.Overflow(style.Clip))
 		box.Children(func() {
-			ui.List(c, state, len(apps)).Height(float32(clampInt(len(apps), 3, 7)) * 28).Label(locales.ExcludedApps()).Rows(func(r ui.ListRow) {
-				app := apps[r.Index]
-				row := ui.Row(c).Height(28).Padding(0, 10).Gap(8).AlignItems(ui.Center).TextColor(p.text)
-				if r.Selected() {
-					row.Background(p.accentSoft)
-				} else if r.Index%2 == 1 {
-					row.Background(p.text.Alpha(0.035))
-				}
+			ui.List(apps.Get, func(app types.ExcludedApp) string { return app.ID }, func(app types.ExcludedApp, r ui.ListRow) {
+				row := ui.Row().Style(style.Height(28), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.TextColor(p.text), style.Background(func() style.Color {
+					if r.Selected() {
+						return p.accentSoft
+					}
+					if r.Index()%2 == 1 {
+						return p.text.Alpha(0.035)
+					}
+					return style.Transparent
+				}))
 				row.Children(func() {
 					if icon := a.fileIcon(app.Path); icon != nil {
-						ui.Image(c, icon).Size(18, 18).Fit(ui.Contain)
+						ui.Image(icon).Fit(ui.Contain).Style(style.Width(18), style.Height(18))
 					}
-					ui.Text(c, app.Name).Grow(1).MaxLines(1).Ellipsis("…").FontSize(12.5)
+					ui.Text(app.Name).Style(style.Grow(1), style.MaxLines(1), style.Ellipsis("…"), style.FontSize(12.5))
 				})
-			})
-			ui.Box(c).Height(1).Background(p.border)
-			ui.Row(c).Height(28).Padding(2, 4).AlignItems(ui.Center).Background(p.text.Alpha(0.035)).Role(ui.RoleToolbar).Children(func() {
-				button := func(symbol, label string, disabled bool) ui.Element {
-					b := ui.ButtonBase(c).Size(26, 24).Padding(0).Radius(3).Label(label).Tooltip(label).Disabled(disabled).TextColor(p.muted)
-					if b.Hovered() && !disabled {
-						b.Background(p.hover)
-					}
-					b.Children(func() { ui.Text(c, symbol).FontSize(18) })
+			}).Select(selected).RowLabel(func(app types.ExcludedApp) string { return app.Name }).RowHeight(28).Style(style.Height(func() float32 { return float32(clampInt(len(apps.Get()), 3, 7)) * 28 })).Label(locales.ExcludedApps())
+			ui.Box().Style(style.Height(1), style.Background(p.border))
+			ui.Row().Style(style.Height(28), style.Padding(2, 4), style.Align(style.Center), style.Background(p.text.Alpha(0.035))).Role(ui.RoleToolbar).Children(func() {
+				button := func(symbol string) ui.Element {
+					b := ui.ButtonBase().Style(style.Width(26), style.Height(24), style.Padding(0), style.Radius(3), style.TextColor(p.muted), style.Hover(style.Background(p.hover)))
+					b.Children(func() { ui.Text(symbol).Style(style.FontSize(18)) })
 					return b
 				}
-				button("+", locales.AddExcludedApp(), a.choosingExcludedApps).OnClick(a.chooseExcludedApps)
-				ui.Box(c).Width(1).Height(16).Margin(0, 3).Background(p.border)
-				label := locales.RemoveExcludedApp(locales.AppFilter())
-				if *selected >= 0 {
-					label = locales.RemoveExcludedApp(apps[*selected].Name)
+				button("+").Label(locales.AddExcludedApp()).Tooltip(locales.AddExcludedApp()).Disabled(a.choosingExcludedApps).OnClick(a.chooseExcludedApps)
+				ui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 3), style.Background(p.border))
+				label := func() string {
+					id := selected.Get()
+					for _, app := range apps.Get() {
+						if app.ID == id {
+							return locales.RemoveExcludedApp(app.Name)
+						}
+					}
+					return locales.RemoveExcludedApp(locales.AppFilter())
 				}
-				if button("−", label, *selected < 0).Clicked() {
-					id := apps[*selected].ID
+				button("−").Label(label).Tooltip(label).Disabled(func() bool { return selected.Get() == "" }).OnClick(func() {
+					id := selected.Peek()
+					selected.Set("")
 					a.setSetting(func(s *types.Settings) {
 						s.ExcludedApps = slices.DeleteFunc(slices.Clone(s.ExcludedApps), func(app types.ExcludedApp) bool { return app.ID == id })
 					})
-					*selected = -1
-				}
+				})
 			})
 		})
 	})
@@ -119,7 +110,7 @@ func (a *App) loadInstalledApps() {
 			mygo.Dialog.Error(locales.LoadAppsFailed(), err.Error())
 			return
 		}
-		win.Update(func() { a.installedApps = apps })
+		win.Update(func() { a.installedApps.Set(apps) })
 	}()
 }
 
@@ -143,11 +134,11 @@ func excludedAppPath(app types.ExcludedApp, installed []mygo.InstalledApp) strin
 // chooseExcludedApps 异步打开系统选择器并在主线程保存所选应用
 func (a *App) chooseExcludedApps() {
 	win := a.setWin
-	a.choosingExcludedApps = true
+	a.choosingExcludedApps.Set(true)
 	go func() {
 		paths, err := chooseApps(win)
 		win.Update(func() {
-			a.choosingExcludedApps = false
+			a.choosingExcludedApps.Set(false)
 			if err == nil && len(paths) > 0 {
 				err = a.addExcludedApps(paths)
 			}

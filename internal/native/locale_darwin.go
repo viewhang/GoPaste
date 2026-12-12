@@ -4,7 +4,6 @@ package native
 
 import (
 	"sync"
-	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
@@ -24,7 +23,7 @@ func loadLocalePreferences() {
 		load()
 		purego.RegisterLibFunc(&preferencesCopyValue, libCF, "CFPreferencesCopyValue")
 		for i, name := range []string{"kCFPreferencesCurrentApplication", "kCFPreferencesCurrentUser", "kCFPreferencesAnyHost"} {
-			preferencesScopes[i] = *(*uintptr)(unsafe.Pointer(mustDlsym(libCF, name)))
+			preferencesScopes[i] = mustObjectConstant(libCF, name)
 		}
 	})
 }

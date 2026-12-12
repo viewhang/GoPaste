@@ -54,9 +54,9 @@ func loadImageIO() {
 		purego.RegisterLibFunc(&contextRelease, libCG, "CGContextRelease")
 		purego.RegisterLibFunc(&cfRelease, libCF, "CFRelease")
 		for i, name := range []string{"kCGImageSourceShouldCache", "kCGImageSourceCreateThumbnailFromImageAlways", "kCGImageSourceCreateThumbnailWithTransform", "kCGImageSourceThumbnailMaxPixelSize"} {
-			imageIOKeys[i] = *(*uintptr)(unsafe.Pointer(mustDlsym(lib, name)))
+			imageIOKeys[i] = mustObjectConstant(lib, name)
 		}
-		cfFalse = *(*uintptr)(unsafe.Pointer(mustDlsym(libCF, "kCFBooleanFalse")))
+		cfFalse = mustObjectConstant(libCF, "kCFBooleanFalse")
 	})
 }
 

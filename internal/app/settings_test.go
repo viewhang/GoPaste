@@ -26,13 +26,13 @@ func TestCopySoundSetting(t *testing.T) {
 			if !a.settings.CopySound {
 				t.Fatal("复制提示音应默认开启")
 			}
-			tt := ui.NewTester(func(c *ui.Context) { a.settingsHistory(c, pal(c)) }, 560, 450)
+			tt := ui.NewTester(func() { a.settingsHistory(pal()) }, 560, 450)
 			tt.SetLocale(tag)
 			sound, ok := tt.Find(locales.In(tag).CopySound())
 			if !ok {
 				t.Fatal("未显示当前语言的复制提示音开关")
 			}
-			tt.ClickAt(520, sound.Y+sound.H/2)
+			tt.ClickAt(ui.Point{X: 520, Y: sound.Y + sound.H/2})
 			if a.settings.CopySound || st.Settings().CopySound {
 				t.Fatal("关闭复制提示音未即时保存")
 			}
@@ -44,7 +44,7 @@ func TestCopySoundSetting(t *testing.T) {
 			if reopened.Settings().CopySound {
 				t.Fatal("重新读取设置后复制提示音被开启")
 			}
-			tt.ClickAt(520, sound.Y+sound.H/2)
+			tt.ClickAt(ui.Point{X: 520, Y: sound.Y + sound.H/2})
 			if !a.settings.CopySound || !st.Settings().CopySound {
 				t.Fatal("复制提示音无法重新开启")
 			}
@@ -85,7 +85,7 @@ func TestSettingsNavigation(t *testing.T) {
 					t.Fatal("高级页未正确显示粘贴与数据设置")
 				}
 				// 点击设置行右侧开关以验证修改后直接保存
-				tt.ClickAt(664, plain.Y+plain.H)
+				tt.ClickAt(ui.Point{X: 664, Y: plain.Y + plain.H})
 				if !a.settings.PastePlain || !st.Settings().PastePlain {
 					t.Fatal("默认纯文本设置未即时生效并保存")
 				}
@@ -93,7 +93,7 @@ func TestSettingsNavigation(t *testing.T) {
 				if !ok || a.settings.MoveToFrontOnPaste {
 					t.Fatal("粘贴后移至最前设置未显示或默认启用")
 				}
-				tt.ClickAt(664, moveToFront.Y+moveToFront.H/2)
+				tt.ClickAt(ui.Point{X: 664, Y: moveToFront.Y + moveToFront.H/2})
 				if !a.settings.MoveToFrontOnPaste || !st.Settings().MoveToFrontOnPaste {
 					t.Fatal("粘贴后移至最前设置未即时保存")
 				}
@@ -101,23 +101,23 @@ func TestSettingsNavigation(t *testing.T) {
 				if !ok || a.settings.ResetPanelAfterPaste {
 					t.Fatal("粘贴后重置面板设置未显示或默认启用")
 				}
-				tt.ClickAt(664, reset.Y+reset.H/2)
+				tt.ClickAt(ui.Point{X: 664, Y: reset.Y + reset.H/2})
 				if !a.settings.ResetPanelAfterPaste || !st.Settings().ResetPanelAfterPaste {
 					t.Fatal("粘贴后重置面板设置未即时保存")
 				}
 				if err := tt.Click(messages.Shortcuts()); err != nil {
 					t.Fatal(err)
 				}
-				if err := tt.Click(messages.ShortcutLabel(messages.Preview())); err != nil || a.recording != "preview" {
+				if err := tt.Click(messages.ShortcutLabel(messages.Preview())); err != nil || a.recording.Peek() != "preview" {
 					t.Fatalf("快捷键页无法开始录制：%v", err)
 				}
-				if err := tt.Click(messages.Privacy()); err != nil || a.recording != "" || !tt.HasText(messages.ExcludedApps()) || tt.HasText(messages.RestoreShortcuts()) {
+				if err := tt.Click(messages.Privacy()); err != nil || a.recording.Peek() != "" || !tt.HasText(messages.ExcludedApps()) || tt.HasText(messages.RestoreShortcuts()) {
 					t.Fatalf("切换隐私页未结束录制或分组不正确：%v", err)
 				}
 				if err := tt.Click(messages.General()); err != nil {
 					t.Fatal(err)
 				}
-				tt.Scroll(500, 300, 0, 500)
+				tt.Scroll(ui.Point{X: 500, Y: 300}, 0, 500)
 				if err := tt.Click(messages.About()); err != nil {
 					t.Fatal(err)
 				}
@@ -139,7 +139,7 @@ func TestSettingsNavigation(t *testing.T) {
 					t.Fatal("重新读取后粘贴后重置面板设置丢失")
 				}
 				reset, _ = tt.Find(messages.ResetPanelAfterPaste())
-				tt.ClickAt(664, reset.Y+reset.H/2)
+				tt.ClickAt(ui.Point{X: 664, Y: reset.Y + reset.H/2})
 				if a.settings.ResetPanelAfterPaste || st.Settings().ResetPanelAfterPaste {
 					t.Fatal("粘贴后重置面板设置无法关闭")
 				}

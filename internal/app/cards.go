@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
@@ -39,161 +40,168 @@ func (a *App) recordThumb(r *types.Record) *ui.Bitmap {
 
 // ---- shared pieces ----
 
-func cardTime(c *ui.Context, r *types.Record, size float32) ui.Element {
-	p := pal(c)
-	return ui.Text(c, relTime(r.CreatedAt)).FontSize(size).TextColor(p.faint).
+// cardTime 显示相对复制时间并在悬停时提供完整时间
+func cardTime(r *types.Record, size float32) ui.Element {
+	p := pal()
+	return ui.Text(relTime(r.CreatedAt)).Style(style.FontSize(size), style.TextColor(p.faint)).
 		Tooltip(fullTime(r.CreatedAt))
 }
 
 // thumbTile 显示原始图片或中性底色的内容类型图标
-func thumbTile(c *ui.Context, b *ui.Bitmap, r *types.Record, size float32) ui.Element {
-	p := pal(c)
-	box := ui.Box(c).Size(size, size).Radius(size * 0.26).Clip()
+func thumbTile(b *ui.Bitmap, r *types.Record, size float32) ui.Element {
+	p := pal()
+	box := ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size*0.26), style.Overflow(style.Clip))
 	if b != nil {
 		box.Children(func() {
-			ui.Image(c, b).Fill().Fit(ui.Cover)
+			ui.Image(b).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill))
 		})
 		return box
 	}
 	kc := p.muted
-	box.Background(tint(kc, p.surface, 0.14))
+	box.Style(style.Background(tint(kc, p.surface, 0.14)))
 	box.Children(func() {
-		a := ui.Row(c).Fill().Center()
+		a := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center))
 		a.Children(func() {
-			ui.Icon(c, kindIcon(r.Kind)).Size(size*0.42, size*0.42).TextColor(kc)
+			ui.Icon(kindIcon(r.Kind)).Style(style.Width(size*0.42), style.Height(size*0.42), style.TextColor(kc))
 		})
 	})
 	return box
 }
 
-func swatchTile(c *ui.Context, color string, size float32) ui.Element {
-	col := ui.Hex(color)
-	box := ui.Box(c).Size(size, size).Radius(size * 0.26).Background(col)
-	box.InsetShadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, 0.16))
+func swatchTile(color string, size float32) ui.Element {
+	col := style.Hex(color)
+	box := ui.Box().Style(style.Width(size), style.Height(size), style.Radius(size*0.26), style.Background(col))
+	box.Style(style.Shadow(style.BoxShadow{Spread: 1, Color: style.RGBA(0, 0, 0, 0.16), Inset: true}))
 	return box
 }
 
 // ---- panel rows ----
 
 // panelRow 按主题展示记录、支持拖拽并将点击后的键盘焦点交给列表
-func (a *App) panelRow(c *ui.Context, r *types.Record, i int) {
-	p := pal(c)
-	sel := i == a.sel
-	row := ui.Row(c).Height(a.panelRowHeight()).Padding(9, 10).Gap(10).Radius(10).AlignItems(ui.Center)
-	if sel {
-		row.Bind(&a.pasteAnchor)
-	}
-	row.Focusable().Cursor(ui.CursorPointer)
-	background, border := p.surface, p.hair
+func (a *App) panelRow(r *types.Record, i int, selected *ui.Selector[int]) {
+	p := pal()
+	background, border, hoverBorder := p.surface, p.hair, p.border
 	iconSize, titleSize, timeSize := float32(40), float32(12.5), float32(10)
+	row := ui.Row().Style(style.Height(a.panelRowHeight()), style.Padding(9, 10), style.Gap(10), style.Radius(10), style.Align(style.Center), style.Cursor(style.CursorPointer), style.BorderWidth(1)).Focusable()
 	if a.settings.Theme == themeGlass {
-		background, border = ui.Transparent, ui.Transparent
+		background, border, hoverBorder = style.Transparent, style.Transparent, style.Transparent
 		iconSize, titleSize, timeSize = 30, 13, 11
-		row.Radius(11).Gap(11)
+		row.Style(style.Radius(11), style.Gap(11))
 	}
-	if sel {
-		background = p.accentSoft
-		border = ui.Transparent
-	} else if row.Hovered() {
-		background = p.raised
-		if a.settings.Theme != themeGlass {
-			border = p.border
+	row.Style(style.Dynamic(func() style.Attr {
+		if selected.Is(i) {
+			return style.Of(style.Background(p.accentSoft), style.BorderColor(style.Transparent))
 		}
-	}
-	row.Background(background).Border(1, border)
-	row.ContextMenu(func(m *ui.Menu) { a.cardMenu(c, m, r) })
-	a.recordDrag(c, row, r)
+		return style.Of(style.Background(background), style.BorderColor(border), style.Hover(style.Background(p.raised), style.BorderColor(hoverBorder)))
+	}))
+	a.followSelection(row, selected, i)
+	row.ContextMenu(func(m *ui.Menu) { a.cardMenu(m, r) })
+	a.recordDrag(row, r)
 	row.Children(func() {
-		thumbTile(c, a.appIcon(r), r, iconSize).Tooltip(r.Source.AppName).Label(locales.SourceApp(r.Source.AppName))
+		thumbTile(a.appIcon(r), r, iconSize).Tooltip(r.Source.AppName).Label(locales.SourceApp(r.Source.AppName))
 		if r.Kind == types.KindColor {
-			swatchTile(c, r.Color, 40)
+			swatchTile(r.Color, 40)
 		} else if b := a.recordThumb(r); b != nil {
-			ui.Image(c, b).Size(56, 40).Fit(ui.Contain)
+			ui.Image(b).Fit(ui.Contain).Style(style.Width(56), style.Height(40))
 		}
-		ui.Column(c).Grow(1).Gap(2).Children(func() {
-			ui.Text(c, recordTitle(r)).FontSize(titleSize).SingleLine().TextColor(p.text)
+		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+			ui.Text(recordTitle(r)).Style(style.FontSize(titleSize), style.SingleLine(true), style.TextColor(p.text))
 		})
-		ui.Column(c).Gap(3).AlignItems(ui.End).Children(func() {
-			cardTime(c, r, timeSize).TextColor(p.faint)
-			if hint := a.quickPasteHint(c, i); hint != "" {
-				ui.Text(c, hint).FontSize(11).TextColor(p.text)
-			}
+		ui.Column().Style(style.Gap(3), style.Align(style.End)).Children(func() {
+			cardTime(r, timeSize).Style(style.TextColor(p.faint))
+			a.quickPasteLabel(i, style.TextColor(p.text))
 		})
 	})
-	if row.Clicked() {
-		a.sel = i
-		a.list.Focus(c)
-	}
-	if row.DoubleClicked() {
-		a.later(func() { a.paste(r, false) })
-	}
+	clicks := 0
+	row.OnPointer(func(event ui.PointerEvent) {
+		if event.Kind == ui.PointerPress {
+			clicks = event.Clicks
+		}
+	})
+	row.OnClick(func() {
+		a.sel.Set(i)
+		a.list.Focus()
+		if clicks == 2 {
+			a.later(func() { a.paste(r, false) })
+		}
+	})
+}
+
+// followSelection 只在当前记录被选中且预览关闭时绑定粘贴菜单锚点
+func (a *App) followSelection(el ui.Element, selected *ui.Selector[int], i int) {
+	ui.Effect(func() {
+		if selected.Is(i) && !a.preview.Get() {
+			a.pasteAnchor = el
+		}
+	})
+}
+
+// quickPasteLabel 只在按住修饰键且记录完全可见时挂载编号
+func (a *App) quickPasteLabel(i int, attrs ...style.Attr) {
+	c := ui.Current()
+	ui.DynamicOn(func() string { return a.quickPasteHint(c, i) }, func(hint string) {
+		if hint != "" {
+			ui.Text(hint).Style(style.FontSize(11)).Style(attrs...).PassThrough(true)
+		}
+	})
 }
 
 // ---- bar cards ----
 
 // barCard 按主题显示等比缩放的卡片和快速粘贴编号并支持拖拽
-func (a *App) barCard(c *ui.Context, r *types.Record, i int) {
-	p := pal(c)
-	sel := i == a.sel
+func (a *App) barCard(r *types.Record, i int, selected *ui.Selector[int]) {
+	p := pal()
 	kc := p.muted
-	_, height := c.Size()
-	width, cardHeight := a.barCardSize(height)
-	card := ui.Column(c).Size(width, cardHeight).Radius(12).Clip().Focusable()
-	if sel && !a.preview {
-		card.Bind(&a.pasteAnchor)
-	}
-	card.Border(2, p.hair)
+	width, cardHeight := a.barCardSize(ui.Current().Size().Peek().Height)
+	card := ui.Column().Style(style.Width(width), style.Height(cardHeight), style.Radius(12), style.Overflow(style.Clip), style.Cursor(style.CursorPointer), style.NoShrink(true)).Focusable()
+	a.followSelection(card, selected, i)
+	border := float32(2)
 	if a.settings.Theme == themeGlass {
-		card.BorderWidth(1)
+		border = 1
 	}
-	if sel {
-		card.BorderColor(ui.Transparent)
-	}
-	card.Cursor(ui.CursorPointer)
-	background := p.surface
-	if card.Hovered() && !sel {
-		background = p.raised
-	}
-	if sel {
-		background = p.accentSoft
-	}
-	card.Background(background)
-	card.ContextMenu(func(m *ui.Menu) { a.cardMenu(c, m, r) })
-	a.recordDrag(c, card, r)
+	card.Style(style.BorderWidth(border), style.Dynamic(func() style.Attr {
+		if selected.Is(i) {
+			return style.Of(style.Background(p.accentSoft), style.BorderColor(style.Transparent))
+		}
+		return style.Of(style.Background(p.surface), style.BorderColor(p.hair), style.Hover(style.Background(p.raised)))
+	}))
+	card.ContextMenu(func(m *ui.Menu) { a.cardMenu(m, r) })
+	a.recordDrag(card, r)
 	card.Children(func() {
-		ui.Column(c).Padding(8, 9).Gap(5).Grow(1).Children(func() {
-			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).Gap(2).Children(func() {
-					ui.Text(c, kindLabel(r.Kind)).FontSize(11).Bold().TextColor(kc)
-					cardTime(c, r, 9.5)
+		ui.Column().Style(style.Padding(8, 9), style.Gap(5), style.Grow(1)).Children(func() {
+			ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
+					ui.Text(kindLabel(r.Kind)).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(kc))
+					cardTime(r, 9.5)
 				})
-				thumbTile(c, a.appIcon(r), r, 32).Tooltip(r.Source.AppName).Label(locales.SourceApp(r.Source.AppName))
+				thumbTile(a.appIcon(r), r, 32).Tooltip(r.Source.AppName).Label(locales.SourceApp(r.Source.AppName))
 			})
-			barBody(c, a, r, p)
+			barBody(a, r, p)
 		})
-		if hint := a.quickPasteHint(c, i); hint != "" {
-			ui.Text(c, hint).Absolute().Right(7).Bottom(6).Padding(2, 4).Radius(4).
-				Background(background).FontSize(11).TextColor(p.text).PassThrough()
+		a.quickPasteLabel(i, style.Position(style.Absolute), style.Right(7), style.Bottom(6), style.Padding(2, 4), style.Radius(4), style.TextColor(p.text), style.Background(func() style.Color {
+			if selected.Is(i) {
+				return p.accentSoft
+			}
+			return p.surface
+		}))
+	})
+	card.OnPress(func(down bool) {
+		if down {
+			a.sel.Set(i)
 		}
 	})
-	if card.Clicked() {
-		if a.once() {
-			a.paste(r, false)
-		}
-	}
-	if card.Pressed() && !sel {
-		a.sel = i
-	}
+	card.OnClick(func() { a.paste(r, false) })
 }
 
 // barBody 显示卡片对应的文本、图片、链接、颜色或文件内容
-func barBody(c *ui.Context, a *App, r *types.Record, p palette) {
-	body := ui.Box(c).Grow(1)
+func barBody(a *App, r *types.Record, p palette) {
+	c := ui.Current()
+	body := ui.Box().Style(style.Grow(1))
 	switch r.Kind {
 	case types.KindImage:
-		body.Radius(7).Clip()
+		body.Style(style.Radius(7), style.Overflow(style.Clip))
 		body.Children(func() {
-			_, height := c.Size()
+			height := c.Size().Peek().Height
 			width, bodyHeight := a.barCardSize(height)
 			width -= 22
 			bodyHeight -= 56
@@ -203,35 +211,34 @@ func barBody(c *ui.Context, a *App, r *types.Record, p palette) {
 				size = float32(max(r.ImageW, r.ImageH)) * scale
 			}
 			if b := a.thumb(r.Image, size); b != nil {
-				ui.Image(c, b).Fill().Fit(ui.Cover)
+				ui.Image(b).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill))
 			}
 			if r.Animated {
-				ui.Badge(c, "GIF").Absolute().Bottom(4).Left(4).FontSize(9)
+				ui.Badge("GIF").Style(style.Position(style.Absolute), style.Bottom(4), style.Left(4), style.FontSize(9))
 			}
 		})
 	case types.KindLink:
-		body.Gap(4)
+		body.Style(style.Gap(4))
 		body.Children(func() {
-			ui.Text(c, recordTitle(r)).FontSize(11.5).MaxLines(2).TextColor(p.text)
-			ui.Text(c, hostOf(r.URL)).FontSize(10).TextColor(p.faint).SingleLine()
+			ui.Text(recordTitle(r)).Style(style.FontSize(11.5), style.MaxLines(2), style.TextColor(p.text))
+			ui.Text(hostOf(r.URL)).Style(style.FontSize(10), style.TextColor(p.faint), style.SingleLine(true))
 		})
 	case types.KindColor:
-		body.Radius(7).Clip().Background(ui.Hex(r.Color))
-		body.InsetShadow(0, 0, 0, 1, ui.RGBA(0, 0, 0, 0.16))
+		body.Style(style.Radius(7), style.Overflow(style.Clip), style.Background(style.Hex(r.Color)))
+		body.Style(style.Shadow(style.BoxShadow{Spread: 1, Color: style.RGBA(0, 0, 0, 0.16), Inset: true}))
 		body.Children(func() {
-			row := ui.Row(c).Fill().Padding(6).AlignItems(ui.End).Justify(ui.End)
+			row := ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(6), style.Align(style.End), style.Justify(style.End))
 			row.Children(func() {
-				ui.Text(c, strings.ToUpper(r.Color)).FontSize(10).Bold().
-					TextColor(onColor(ui.Hex(r.Color)))
+				ui.Text(strings.ToUpper(r.Color)).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(onColor(style.Hex(r.Color))))
 			})
 		})
 	case types.KindFile:
-		body.Gap(3).Children(func() {
+		body.Style(style.Gap(3)).Children(func() {
 			if recordFileCount(r) == 1 {
-				_, height := c.Size()
+				height := c.Size().Peek().Height
 				width, _ := a.barCardSize(height)
 				if b := a.fileThumbnail(r.Files[0], width); b != nil {
-					ui.Image(c, b).Grow(1).Fit(ui.Contain)
+					ui.Image(b).Fit(ui.Contain).Style(style.Grow(1))
 				}
 			}
 			names := make([]string, 0, 3)
@@ -242,13 +249,13 @@ func barBody(c *ui.Context, a *App, r *types.Record, p palette) {
 				names = append(names, f.Name)
 			}
 			for _, n := range names {
-				ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-					ui.Icon(c, icoFile).Size(10, 10).TextColor(p.faint)
-					ui.Text(c, n).FontSize(10.5).TextColor(p.text).SingleLine()
+				ui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
+					ui.Icon(icoFile).Style(style.Width(10), style.Height(10), style.TextColor(p.faint))
+					ui.Text(n).Style(style.FontSize(10.5), style.TextColor(p.text), style.SingleLine(true))
 				})
 			}
 			if recordFileCount(r) > 3 {
-				ui.Text(c, locales.MoreFiles(recordFileCount(r)-3)).FontSize(10).TextColor(p.faint)
+				ui.Text(locales.MoreFiles(recordFileCount(r)-3)).Style(style.FontSize(10), style.TextColor(p.faint))
 			}
 		})
 	default:
@@ -257,7 +264,7 @@ func barBody(c *ui.Context, a *App, r *types.Record, p palette) {
 			if txt == "" {
 				txt = locales.EmptyText()
 			}
-			ui.Text(c, txt).FontSize(11.5).MaxLines(6).TextColor(p.text)
+			ui.Text(txt).Style(style.FontSize(11.5), style.MaxLines(6), style.TextColor(p.text))
 		})
 	}
 }
@@ -265,64 +272,50 @@ func barBody(c *ui.Context, a *App, r *types.Record, p palette) {
 // ---- menus ----
 
 // cardMenu 显示记录操作、粘贴格式、普通列表移动入口与自定义快捷键
-func (a *App) cardMenu(c *ui.Context, m *ui.Menu, r *types.Record) {
-	if m.Item(locales.Paste()).Shortcut(a.shortcutKeys("paste")).Chosen() {
+func (a *App) cardMenu(m *ui.Menu, r *types.Record) {
+	m.Item(locales.Paste()).Shortcut(a.shortcutKeys("paste")).OnClick(func() {
 		a.later(func() { a.paste(r, false) })
-	}
+	})
 	a.pasteAsMenu(m, r)
 	m.Separator()
 	m.Submenu(locales.MoveTo(), func(s *ui.Menu) {
-		if s.Item(locales.All()).Checked(r.ListID == "").Disabled(r.ListID == "").Chosen() {
+		s.Item(locales.All()).Checked(r.ListID == "").Disabled(r.ListID == "").OnClick(func() {
 			a.later(func() { a.moveToList(r, types.Tab{ID: "all", Name: locales.All()}) })
-		}
+		})
 		for _, tab := range a.settings.CustomTabs {
 			if tab.Smart {
 				continue
 			}
-			if s.Item(tab.Name).Checked(r.ListID == tab.ID).Disabled(r.ListID == tab.ID).Chosen() {
+			s.Item(tab.Name).Checked(r.ListID == tab.ID).Disabled(r.ListID == tab.ID).OnClick(func() {
 				a.later(func() { a.moveToList(r, tab) })
-			}
+			})
 		}
 	})
 	switch r.Kind {
 	case types.KindLink:
-		if m.Item(locales.OpenInBrowser()).Chosen() {
+		m.Item(locales.OpenInBrowser()).OnClick(func() {
 			a.later(func() {
 				if full := a.fullRecord(r); full != nil {
 					_ = mygo.Shell.OpenExternal(full.URL)
 				}
 			})
-		}
+		})
 	case types.KindImage:
-		if m.Item(locales.ExportImage()).Chosen() {
+		m.Item(locales.ExportImage()).OnClick(func() {
 			a.later(func() { a.exportImage(r) })
-		}
+		})
 	case types.KindFile:
 		if recordFileCount(r) > 0 {
-			if m.Item(locales.Open()).Chosen() {
+			m.Item(locales.Open()).OnClick(func() {
 				a.later(func() { _ = mygo.Shell.OpenPath(r.Files[0].Path) })
-			}
-			if m.Item(locales.ShowInFolder()).Chosen() {
+			})
+			m.Item(locales.ShowInFolder()).OnClick(func() {
 				a.later(func() { mygo.Shell.ShowItemInFolder(r.Files[0].Path) })
-			}
+			})
 		}
 	}
 	m.Separator()
-	if m.Item(locales.Delete()).Shortcut(a.shortcutKeys("delete")).Chosen() {
+	m.Item(locales.Delete()).Shortcut(a.shortcutKeys("delete")).OnClick(func() {
 		a.later(func() { a.remove(r) })
-	}
-}
-
-// later runs an action once the frame is built, safe for changes that take
-// rows out of the collection being built.
-func (a *App) later(fn func()) {
-	a.pending = append(a.pending, fn)
-}
-
-func (a *App) runPending() {
-	pending := a.pending
-	a.pending = nil
-	for _, fn := range pending {
-		fn()
-	}
+	})
 }

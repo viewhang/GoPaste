@@ -54,7 +54,7 @@ func TestFilterCacheChanges(t *testing.T) {
 	a := NewApp()
 	a.st = st
 	a.reload()
-	a.query = "alpha"
+	a.query.Set("alpha")
 	if rows := a.filtered(); len(rows) != 1 || rows[0].ID != "one" {
 		t.Fatal("搜索结果错误")
 	}
@@ -66,11 +66,11 @@ func TestFilterCacheChanges(t *testing.T) {
 	if len(a.filtered()) != 2 {
 		t.Fatal("新增记录未进入搜索结果")
 	}
-	a.query = ""
+	a.query.Set("")
 	a.setSetting(func(s *types.Settings) {
 		s.CustomTabs = []types.Tab{{ID: "smart", Name: "筛选", Smart: true, Rules: []types.ListRule{{Field: types.RuleKeyword, Value: "Alpha"}}}}
 	})
-	a.tab = 1
+	a.tab.Set(1)
 	if len(a.filtered()) != 2 {
 		t.Fatal("切换列表未重新筛选")
 	}
@@ -85,11 +85,11 @@ func TestFilterCacheChanges(t *testing.T) {
 	if len(a.filtered()) != 0 {
 		t.Fatal("删除记录仍留在筛选结果中")
 	}
-	settings := ui.NewTester(func(c *ui.Context) { a.settingsData(c, pal(c)) }, 560, 400)
+	settings := ui.NewTester(func() { a.settingsData(pal()) }, 560, 400)
 	if !settings.HasText(locales.RecordsPresent(2)) {
 		t.Fatal("当前列表为空时设置页未显示两条历史记录的总数")
 	}
-	a.tab = 0
+	a.tab.Set(0)
 	if len(a.filtered()) != 2 {
 		t.Fatal("返回全部列表未恢复记录")
 	}
@@ -102,13 +102,24 @@ func TestFilePreviewVirtualization(t *testing.T) {
 		name := fmt.Sprintf("文件-%03d.txt", i)
 		r.Files = append(r.Files, types.FileRef{Name: name, Path: "/preview/" + name})
 	}
+	// 保留重复路径的两个独立条目
+	r.Files[1] = r.Files[0]
 	a := NewApp()
-	a.form = formPanel
-	tt := ui.NewTester(func(c *ui.Context) { a.previewBody(c, pal(c), r) }, 432, 400)
+	a.form.Set(formPanel)
+	tt := ui.NewTester(func() { a.previewBody(pal(), r) }, 432, 400)
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == r.Files[0].Name {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatalf("同一路径的两条文件记录仅显示了 %d 条", count)
+	}
 	if !tt.HasText("文件-000.txt") || tt.HasText("文件-599.txt") || len(tt.Texts()) > 100 {
 		t.Fatal("文件预览未按可见范围构建")
 	}
-	tt.Scroll(200, 180, 0, 100000)
+	tt.Scroll(ui.Point{X: 200, Y: 180}, 0, 100000)
 	if !tt.HasText("文件-599.txt") || len(tt.Texts()) > 100 {
 		t.Fatal("文件预览无法滚动到末尾或构建了全部文件")
 	}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"gopaste/internal/types"
@@ -48,11 +49,11 @@ func TestPagedHistoryActions(t *testing.T) {
 	}
 	a := NewApp()
 	a.st = st
-	a.form = formPanel
+	a.form.Set(formPanel)
 	a.reload()
 	tt := ui.NewTester(a.view, 432, 596)
 	for _, i := range []int{0, 49, 50, 99, 100, 159, 0} {
-		a.list.ScrollTo(i, ui.Center)
+		a.list.ScrollTo(i, s.Center)
 		tt.Frame()
 		r := a.recordAt(i)
 		if r.ID != fmt.Sprint(159-i) || !r.Summary {
@@ -70,15 +71,15 @@ func TestPagedHistoryActions(t *testing.T) {
 			t.Fatal("滚动累积过多摘要页")
 		}
 	}
-	a.sel = 159
+	a.sel.Set(159)
 	a.openPreview()
-	if a.detail == nil || a.detail.Text != "0"+text || a.detail.Summary {
+	if a.detail.Peek() == nil || a.detail.Peek().Text != "0"+text || a.detail.Peek().Summary {
 		t.Fatal("预览未加载完整内容")
 	}
 	a.closePreview()
-	a.query = "中文🙂"
+	a.query.Set("中文🙂")
 	a.filtered()
-	if len(a.vis) != 160 || len(a.pages) != 0 {
+	if len(a.vis.Peek()) != 160 || len(a.pages) != 0 {
 		t.Fatal("搜索结果或分页失效错误")
 	}
 }

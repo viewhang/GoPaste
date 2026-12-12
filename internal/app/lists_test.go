@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/types"
@@ -15,7 +16,8 @@ func TestListClickKeepsKeyboardNavigation(t *testing.T) {
 		for _, theme := range []int{themeClassic, themeGlass} {
 			t.Run(fmt.Sprintf("form-%d-theme-%d", form, theme), func(t *testing.T) {
 				a := NewApp()
-				a.form, a.settings = form, types.DefaultSettings()
+				a.form.Set(form)
+				a.settings = types.DefaultSettings()
 				a.settings.Theme = theme
 				a.settings.CustomTabs = []types.Tab{{ID: "work", Name: "工作"}}
 				var records []*types.Record
@@ -27,7 +29,7 @@ func TestListClickKeepsKeyboardNavigation(t *testing.T) {
 				if form == formBar {
 					width, height, next, previous = 1180, barHeight, ui.KeyRight, ui.KeyLeft
 				}
-				tt := ui.NewTester(a.view, width, height)
+				tt := ui.NewTester(a.view, float32(width), float32(height))
 				for _, name := range []string{"全部", "工作", "全部"} {
 					searchFocused := tt.Focused("搜索记录")
 					if err := tt.Click(name); err != nil {
@@ -39,15 +41,19 @@ func TestListClickKeepsKeyboardNavigation(t *testing.T) {
 					for _, key := range []ui.Key{next, next, previous} {
 						tt.Key(0, key)
 					}
-					if a.sel != 1 {
-						t.Fatalf("切换列表后方向键未选中第二条记录：%d", a.sel)
+					if a.sel.Peek() != 1 {
+						t.Fatalf("切换列表后方向键未选中第二条记录：%d", a.sel.Peek())
 					}
 					if tt.Focused("搜索记录") != searchFocused {
 						t.Error("点击列表名称改变了原有输入焦点")
 					}
-					tt.TypeKey(0, ui.KeySpace, " ")
-					if !a.preview || a.detail == nil || a.detail.ID != records[1].ID || a.sel != 1 || a.query != "" {
-						t.Fatalf("空格未预览当前记录：预览 %v，选择 %d，搜索 %q", a.preview, a.sel, a.query)
+					if searchFocused {
+						tt.Type(" ")
+					} else {
+						tt.Key(0, ui.KeySpace)
+					}
+					if !a.preview.Peek() || a.detail.Peek() == nil || a.detail.Peek().ID != records[1].ID || a.sel.Peek() != 1 || a.query.Peek() != "" {
+						t.Fatalf("空格未预览当前记录：预览 %v，选择 %d，搜索 %q", a.preview.Peek(), a.sel.Peek(), a.query.Peek())
 					}
 					tt.Key(0, ui.KeyEscape)
 					if form == formPanel {
@@ -73,13 +79,14 @@ func TestManualLists(t *testing.T) {
 			st.Add(&types.Record{ID: "one", Kind: types.KindText, Text: "合同草稿"})
 			st.Add(&types.Record{ID: "two", Kind: types.KindText, Text: "其他内容"})
 			a := NewApp()
-			a.st, a.form = st, form
+			a.st = st
+			a.form.Set(form)
 			a.reload()
 			w, h := panelWidth, panelHeight
 			if form == formBar {
 				w, h = 1180, barHeight
 			}
-			tt := ui.NewTester(a.view, w, h)
+			tt := ui.NewTester(a.view, float32(w), float32(h))
 			if len(a.tabs()) != 1 || a.tabs()[0].Name != "全部" {
 				t.Fatal("默认列表未缩减为全部")
 			}
@@ -110,18 +117,18 @@ func TestManualLists(t *testing.T) {
 				tt.Frame()
 				tt.Type(name)
 				click("创建")
-				if a.currentTab().Name != name || len(a.vis) != 0 {
+				if a.currentTab().Name != name || len(a.vis.Peek()) != 0 {
 					t.Fatal("普通列表创建失败或自动收录了记录")
 				}
 			}
 			click("全部")
 			choose("合同草稿", "移动到", "工作")
 			click("工作")
-			if len(a.vis) != 1 || !tt.HasText("1 条") {
+			if len(a.vis.Peek()) != 1 || !tt.HasText("1 条") {
 				t.Fatal("移动后列表内容或数量不正确")
 			}
 			choose("合同草稿", "移动到", "归档")
-			if len(a.vis) != 0 {
+			if len(a.vis.Peek()) != 0 {
 				t.Fatal("跨列表移动后原列表仍包含记录")
 			}
 			click("归档")
@@ -129,18 +136,18 @@ func TestManualLists(t *testing.T) {
 			tt.Key(ui.Cmd, ui.KeyA)
 			tt.Type("已归档")
 			click("保存")
-			if a.currentTab().Name != "已归档" || len(a.vis) != 1 {
+			if a.currentTab().Name != "已归档" || len(a.vis.Peek()) != 1 {
 				t.Fatal("列表改名后丢失记录")
 			}
 			choose("合同草稿", "移动到", "全部")
-			if len(a.vis) != 0 || len(st.List()) != 2 {
+			if len(a.vis.Peek()) != 0 || len(st.List()) != 2 {
 				t.Fatal("移出列表未保留全部历史")
 			}
 			click("全部")
 			choose("合同草稿", "移动到", "已归档")
 			click("已归档")
 			choose("已归档", "删除列表")
-			if a.currentTab().ID != "all" || len(a.vis) != 2 {
+			if a.currentTab().ID != "all" || len(a.vis.Peek()) != 2 {
 				t.Fatal("删除列表后未返回全部记录")
 			}
 			a.deleteTab(a.tabs()[0])
@@ -182,16 +189,17 @@ func TestDragToManualLists(t *testing.T) {
 				}
 				record, _ := st.Add(&types.Record{ID: "one", Kind: types.KindText, Text: "拖动内容"})
 				a := NewApp()
-				a.st, a.form = st, form
+				a.st = st
+				a.form.Set(form)
 				a.reload()
 				w, h := panelWidth, panelHeight
 				if form == formBar {
 					w, h = 1180, barHeight
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.view(c)
-					ui.Box(c).Absolute().Bottom(3).Left(3).Size(20, 20).Label("拖动记录").Drag(record)
-				}, w, h)
+				tt := ui.NewTester(func() {
+					a.view()
+					ui.Box().Style(s.Position(s.Absolute), s.Bottom(3), s.Left(3), s.Width(20), s.Height(20)).Label("拖动记录").Drag(record)
+				}, float32(w), float32(h))
 				for _, target := range []struct{ name, id string }{
 					{"工作", "work"}, {"归档", "archive"}, {"智能", "archive"}, {"全部", "archive"},
 				} {
@@ -203,13 +211,13 @@ func TestDragToManualLists(t *testing.T) {
 					if !ok {
 						t.Fatalf("目标列表 %s 未显示", target.name)
 					}
-					tt.Press(from.X+10, from.Y+10)
-					tt.Move(from.X+16, from.Y+10)
-					tt.Move(to.X+to.W/2, to.Y+to.H/2)
+					tt.Press(ui.Point{X: from.X + 10, Y: from.Y + 10}, 0)
+					tt.MoveTo(ui.Point{X: from.X + 16, Y: from.Y + 10})
+					tt.MoveTo(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H/2})
 					if current, ok := tt.Find(target.name); !ok || current != to {
 						t.Fatal("拖入高亮改变了标签布局")
 					}
-					tt.Release(to.X+to.W/2, to.Y+to.H/2)
+					tt.Release(ui.Point{X: to.X + to.W/2, Y: to.Y + to.H/2})
 					saved, ok := st.Get(record.ID)
 					if !ok || saved.ListID != target.id || len(st.List()) != 1 {
 						t.Fatalf("拖到 %s 后归属不正确或重复创建了记录", target.name)
@@ -219,7 +227,7 @@ func TestDragToManualLists(t *testing.T) {
 						if err := tt.Click("工作"); err != nil {
 							t.Fatal(err)
 						}
-					} else if len(a.vis) != 0 {
+					} else if len(a.vis.Peek()) != 0 {
 						t.Fatal("跨列表移动后原列表仍显示该记录")
 					}
 				}
@@ -258,7 +266,8 @@ func testSmartLists(t *testing.T, theme int) {
 		st.Add(r)
 	}
 	a := NewApp()
-	a.st, a.form = st, formPanel
+	a.st = st
+	a.form.Set(formPanel)
 	a.reload()
 	a.settings.Theme = theme
 	tt := ui.NewTester(a.view, panelWidth, panelHeight)
@@ -276,7 +285,7 @@ func testSmartLists(t *testing.T, theme int) {
 	}
 	tt.Frame()
 	click("创建")
-	if a.prompt == nil || !tt.HasText("请输入列表名称") {
+	if a.prompt.Peek() == nil || !tt.HasText("请输入列表名称") {
 		t.Fatal("未拦截空列表名称")
 	}
 	click("列表名称输入框")
@@ -287,14 +296,14 @@ func testSmartLists(t *testing.T, theme int) {
 	tt.Type(".PDF")
 	click("添加规则")
 	click("创建")
-	if a.prompt == nil || !tt.HasText("请填写完整的规则") {
+	if a.prompt.Peek() == nil || !tt.HasText("请填写完整的规则") {
 		t.Fatal("未拦截空规则")
 	}
 	click("规则内容2")
 	tt.Type("合同")
 	click("创建")
-	if a.prompt != nil || len(a.vis) != 1 || a.vis[0].ID != "contract" {
-		t.Fatalf("智能列表未按全部规则匹配：表单 %v，结果 %v", a.prompt, a.vis)
+	if a.prompt.Peek() != nil || len(a.vis.Peek()) != 1 || a.vis.Peek()[0].ID != "contract" {
+		t.Fatalf("智能列表未按全部规则匹配：表单 %v，结果 %v", a.prompt.Peek(), a.vis.Peek())
 	}
 	tab := a.currentTab()
 	a.editTab(tab)
@@ -304,7 +313,7 @@ func testSmartLists(t *testing.T, theme int) {
 	tt.Type("预算")
 	click("任意满足")
 	click("取消")
-	if a.currentTab().Rules[1].Value != "合同" || a.currentTab().MatchAny || len(a.vis) != 1 {
+	if a.currentTab().Rules[1].Value != "合同" || a.currentTab().MatchAny || len(a.vis.Peek()) != 1 {
 		t.Fatal("取消编辑改变了已保存规则")
 	}
 	a.editTab(tab)
@@ -313,20 +322,20 @@ func testSmartLists(t *testing.T, theme int) {
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("预算")
 	click("保存")
-	if len(a.vis) != 1 || a.vis[0].ID != "budget" {
+	if len(a.vis.Peek()) != 1 || a.vis.Peek()[0].ID != "budget" {
 		t.Fatal("规则编辑后未重新匹配历史记录")
 	}
 	st.Add(&types.Record{ID: "new", Kind: types.KindFile, Files: []types.FileRef{{Name: "新预算.pdf"}}})
 	a.reload()
 	tt.Frame()
-	if len(a.vis) != 2 {
+	if len(a.vis.Peek()) != 2 {
 		t.Fatal("新复制记录未自动进入智能列表")
 	}
 	a.editTab(a.currentTab())
 	tt.Frame()
 	click("任意满足")
 	click("保存")
-	if !a.currentTab().MatchAny || len(a.vis) != 3 {
+	if !a.currentTab().MatchAny || len(a.vis.Peek()) != 3 {
 		t.Fatal("任意满足未收录仅符合一条规则的记录")
 	}
 	reopened, err := openTestStore(st.Dir())
@@ -375,7 +384,7 @@ func TestBarAddListVisible(t *testing.T) {
 	initTestStore(t, a)
 	tt := ui.NewTester(a.view, 760, barHeight)
 	for _, choice := range []string{"普通列表", "智能列表"} {
-		tt.Scroll(500, 24, 10000, 0)
+		tt.Scroll(ui.Point{X: 500, Y: 24}, 10000, 0)
 		if err := tt.Click("添加列表"); err != nil {
 			t.Fatal(err)
 		}
@@ -383,21 +392,21 @@ func TestBarAddListVisible(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		if a.prompt == nil {
+		if a.prompt.Peek() == nil {
 			t.Fatal("长条新增列表入口未打开")
 		}
-		if a.prompt.tab.Smart {
-			tt.Scroll(380, 118, 0, 300)
+		if a.prompt.Peek().tab.Smart {
+			tt.Scroll(ui.Point{X: 380, Y: 118}, 0, 300)
 			if err := tt.Click("添加规则"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			tt.Scroll(380, 118, 0, 300)
+			tt.Scroll(ui.Point{X: 380, Y: 118}, 0, 300)
 			if err := tt.Click("删除规则2"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if len(a.prompt.tab.Rules) != 1 {
+			if len(a.prompt.Peek().tab.Rules) != 1 {
 				t.Fatal("贴底面板无法增删智能规则")
 			}
 		}

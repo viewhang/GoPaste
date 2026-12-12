@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
@@ -18,7 +19,7 @@ func TestQuickPaste(t *testing.T) {
 		for _, theme := range []int{themeClassic, themeGlass} {
 			t.Run(fmt.Sprintf("%d-%d", form, theme), func(t *testing.T) {
 				a := NewApp()
-				a.form = form
+				a.form.Set(form)
 				a.settings = types.DefaultSettings()
 				a.settings.Theme = theme
 				count := 30
@@ -38,10 +39,10 @@ func TestQuickPaste(t *testing.T) {
 					width, height = 1180, barHeight
 				}
 				first, last := 0, 0
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.view(c)
-					first, last = a.quickPasteRange(c)
-				}, width, height)
+				tt := ui.NewTester(func() {
+					a.view()
+					ui.Effect(func() { first, last = a.quickPasteRange(ui.Current()) })
+				}, float32(width), float32(height))
 				prefix := "Ctrl+"
 				if isDarwin {
 					prefix = "⌘"
@@ -54,15 +55,15 @@ func TestQuickPaste(t *testing.T) {
 					t.Fatalf("初始可见项目未编号：%d..%d", first, last)
 				}
 				tt.Key(ui.Cmd, ui.Key2)
-				if a.sel != 1 || a.hintFlash != locales.OriginalFileMissing() || a.query != "" {
-					t.Fatalf("数字键未直接粘贴或修改了搜索：选中 %d，提示 %q，搜索 %q", a.sel, a.hintFlash, a.query)
+				if a.sel.Peek() != 1 || a.hintFlash.Peek() != locales.OriginalFileMissing() || a.query.Peek() != "" {
+					t.Fatalf("数字键未直接粘贴或修改了搜索：选中 %d，提示 %q，搜索 %q", a.sel.Peek(), a.hintFlash.Peek(), a.query.Peek())
 				}
 				tt.HoldModifiers(0)
 				if tt.HasText(prefix + "1") {
 					t.Fatal("松开修饰键后未隐藏编号")
 				}
 				if form == formBar {
-					tt.SetSize(1180, 400)
+					tt.Resize(1180, 400)
 					tt.HoldModifiers(ui.Cmd)
 					if first != 0 || last != 3 || tt.HasText(prefix+"4") {
 						t.Fatalf("卡片放大后编号未匹配可见项目：%d..%d", first, last)
@@ -77,18 +78,18 @@ func TestQuickPaste(t *testing.T) {
 					}
 					tt.HoldModifiers(ui.Cmd)
 					want := first
-					a.hintFlash = ""
+					a.hintFlash.Set("")
 					tt.Key(ui.Cmd, ui.Key1)
-					if want == 0 || a.sel != want || a.hintFlash != locales.OriginalFileMissing() {
+					if want == 0 || a.sel.Peek() != want || a.hintFlash.Peek() != locales.OriginalFileMissing() {
 						t.Fatal("放大并滚动后快速粘贴未匹配首个可见项目")
 					}
 					tt.HoldModifiers(0)
-					tt.SetSize(1180, barHeight)
+					tt.Resize(1180, barHeight)
 				}
 				if form == formBar {
-					a.strip.X = 8*(cardW+cardGap) + 20
+					a.strip.ScrollTo(8*(cardW+cardGap)+20, 0)
 				} else {
-					a.list.ScrollTo(8, ui.Start)
+					a.list.ScrollTo(8, s.Start)
 				}
 				tt.Frame()
 				tt.HoldModifiers(ui.Cmd)
@@ -96,10 +97,10 @@ func TestQuickPaste(t *testing.T) {
 					t.Fatalf("滚动后编号未更新：%d..%d", first, last)
 				}
 				want := first
-				a.hintFlash = ""
+				a.hintFlash.Set("")
 				tt.Key(ui.Cmd, ui.Key1)
-				if a.sel != want || a.hintFlash != locales.OriginalFileMissing() {
-					t.Fatalf("滚动后粘贴了错误项目：得到 %d，预期 %d", a.sel, want)
+				if a.sel.Peek() != want || a.hintFlash.Peek() != locales.OriginalFileMissing() {
+					t.Fatalf("滚动后粘贴了错误项目：得到 %d，预期 %d", a.sel.Peek(), want)
 				}
 				tt.HoldModifiers(ui.Cmd | ui.Shift)
 				if tt.HasText(prefix + "1") {
@@ -108,16 +109,16 @@ func TestQuickPaste(t *testing.T) {
 				tt.HoldModifiers(0)
 				tt.Type("needle 29")
 				tt.HoldModifiers(ui.Cmd)
-				if len(a.vis) != 1 || !tt.HasText(prefix+"1") || tt.HasText(prefix+"2") {
-					t.Fatalf("搜索结果编号错误：%d..%d，结果 %d 条", first, last, len(a.vis))
+				if len(a.vis.Peek()) != 1 || !tt.HasText(prefix+"1") || tt.HasText(prefix+"2") {
+					t.Fatalf("搜索结果编号错误：%d..%d，结果 %d 条", first, last, len(a.vis.Peek()))
 				}
-				a.hintFlash = ""
+				a.hintFlash.Set("")
 				tt.Key(ui.Cmd, ui.Key2)
-				if a.hintFlash != "" {
+				if a.hintFlash.Peek() != "" {
 					t.Fatal("未显示的编号触发了粘贴")
 				}
 				tt.Key(ui.Cmd, ui.Key1)
-				if a.selected().ID != records[29].ID || a.hintFlash != locales.OriginalFileMissing() || a.query != "needle 29" {
+				if a.selected().ID != records[29].ID || a.hintFlash.Peek() != locales.OriginalFileMissing() || a.query.Peek() != "needle 29" {
 					t.Fatal("未粘贴搜索结果或未保留搜索")
 				}
 				a.openPreview()
@@ -126,59 +127,59 @@ func TestQuickPaste(t *testing.T) {
 					t.Fatal("预览中仍显示快速粘贴编号")
 				}
 				a.closePreview()
-				a.query = ""
-				a.list.ScrollIntoView(0)
-				a.strip.X = 0
+				a.query.Set("")
+				a.listScroll.ScrollTo(0, 0)
+				a.strip.ScrollTo(0, 0)
 				if form == formBar {
-					tt.SetSize(2400, barHeight)
+					tt.Resize(2400, barHeight)
 					tt.HoldModifiers(0)
-					a.sel = 89
+					a.sel.Set(89)
 					for i := 90; i < count; i++ {
 						tt.Key(0, ui.KeyRight)
 						r, ok := tt.Find(fmt.Sprintf("记录 %02d", i))
-						if a.sel != i || !ok || r.X < 18 || r.X+r.W > 2382 {
-							t.Fatalf("方向键未将第 %d 条记录滚动到可见范围：选中 %d，位置 %+v", i+1, a.sel, r)
+						if a.sel.Peek() != i || !ok || r.X < 18 || r.X+r.W > 2382 {
+							t.Fatalf("方向键未将第 %d 条记录滚动到可见范围：选中 %d，位置 %+v", i+1, a.sel.Peek(), r)
 						}
 					}
-					tt.Scroll(200, 118, -100000, 0)
+					tt.Scroll(ui.Point{X: 200, Y: 118}, -100000, 0)
 					tt.Type("needle")
-					tt.Scroll(200, 118, 100000, 0)
+					tt.Scroll(ui.Point{X: 200, Y: 118}, 100000, 0)
 					r, ok := tt.Find(fmt.Sprintf("记录 %02d", count-1))
-					if a.query != "needle" || !ok || r.X < 18 || r.X+r.W > 2382 {
-						t.Fatalf("搜索后横向滚动未到达最后一条记录：搜索 %q，位置 %+v", a.query, r)
+					if a.query.Peek() != "needle" || !ok || r.X < 18 || r.X+r.W > 2382 {
+						t.Fatalf("搜索后横向滚动未到达最后一条记录：搜索 %q，位置 %+v", a.query.Peek(), r)
 					}
 					tt.HoldModifiers(ui.Cmd)
 					if want := count - 13; first != want {
 						t.Fatalf("首个完整可见项目编号错误：得到 %d，期望 %d", first, want)
 					}
 				} else {
-					tt.SetSize(panelWidth, 1000)
+					tt.Resize(panelWidth, 1000)
 				}
 				if last-first != 10 || !tt.HasText(prefix+"0") {
 					t.Fatalf("未限制为十项或缺少零编号：%d..%d", first, last)
 				}
 				tt.Key(ui.Cmd, ui.Key0)
-				if a.sel != first+9 {
+				if a.sel.Peek() != first+9 {
 					t.Fatal("数字零未粘贴第十个可见项目")
 				}
 				if form == formBar {
 					for _, tc := range []struct{ height, visible int }{{260, 5}, {280, 5}, {400, 3}} {
-						tt.SetSize(1180, tc.height)
-						maxX := a.strip.MaxX
-						tt.Scroll(200, 118, 100000, 0)
-						if a.strip.X != maxX || a.strip.MaxX != maxX {
-							t.Fatalf("窗口高度 %d 的滚动范围随可见卡片变化：位置 %v，当前上限 %v，原上限 %v", tc.height, a.strip.X, a.strip.MaxX, maxX)
+						tt.Resize(1180, float32(tc.height))
+						maxX := a.strip.MaxX()
+						tt.Scroll(ui.Point{X: 200, Y: 118}, 100000, 0)
+						if a.strip.X() != maxX || a.strip.MaxX() != maxX {
+							t.Fatalf("窗口高度 %d 的滚动范围随可见卡片变化：位置 %v，当前上限 %v，原上限 %v", tc.height, a.strip.X(), a.strip.MaxX(), maxX)
 						}
 						tt.HoldModifiers(ui.Cmd)
 						if first != count-tc.visible || last != count || !tt.HasText(prefix+fmt.Sprint(tc.visible)) {
 							t.Fatalf("窗口高度 %d 的末屏编号错误：%d..%d", tc.height, first, last)
 						}
-						a.hintFlash = ""
+						a.hintFlash.Set("")
 						tt.Key(ui.Cmd, quickPasteKeys[tc.visible-1])
-						if a.sel != count-1 || a.hintFlash != locales.OriginalFileMissing() {
-							t.Fatalf("窗口高度 %d 时数字键未粘贴末张卡片：选中 %d", tc.height, a.sel)
+						if a.sel.Peek() != count-1 || a.hintFlash.Peek() != locales.OriginalFileMissing() {
+							t.Fatalf("窗口高度 %d 时数字键未粘贴末张卡片：选中 %d", tc.height, a.sel.Peek())
 						}
-						tt.Scroll(200, 118, -1, 0)
+						tt.Scroll(ui.Point{X: 200, Y: 118}, -1, 0)
 						tt.HoldModifiers(ui.Cmd)
 						if last != count-1 {
 							t.Fatalf("窗口高度 %d 时为部分可见的末张卡片编号：%d..%d", tc.height, first, last)

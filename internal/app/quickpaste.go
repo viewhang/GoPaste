@@ -15,35 +15,39 @@ var quickPasteKeys = [...]ui.Key{
 
 // quickPasteRange 返回按住平台修饰键时完整可见的前十个项目范围
 func (a *App) quickPasteRange(c *ui.Context) (first, last int) {
-	if c.Modifiers() != ui.Cmd || a.preview || a.prompt != nil || a.recording != "" {
+	if c.Modifiers() != ui.Cmd || a.preview.Get() || a.prompt.Get() != nil || a.recording.Get() != "" {
 		return 0, 0
 	}
-	n := len(a.vis)
-	if a.form == formBar {
-		width, height := c.Size()
+	n := len(a.vis.Get())
+	if a.form.Peek() == formBar {
+		size := c.Size().Get()
+		width, height := size.Width, size.Height
 		cardWidth, _ := a.barCardSize(height)
 		step := float64(cardWidth + cardGap)
 		viewWidth := width - 36
-		if a.strip.MaxX > 0 && a.strip.X == a.strip.MaxX {
+		if a.strip.MaxX() > 0 && a.strip.X() == a.strip.MaxX() {
 			// 滚到最右时，从末张卡片向左计算完整可见的数量
 			first = n - int(math.Floor(float64(viewWidth+cardGap)/step))
 			last = n
 		} else {
-			first = int(math.Ceil(float64(a.strip.X) / step))
-			last = int(math.Floor(float64(a.strip.X+viewWidth-cardWidth)/step)) + 1
+			first = int(math.Ceil(float64(a.strip.X()) / step))
+			last = int(math.Floor(float64(a.strip.X()+viewWidth-cardWidth)/step)) + 1
 		}
 	} else {
+		if a.list == nil || !a.list.Valid() {
+			return 0, 0
+		}
 		_, visibleLast := a.list.Visible()
-		_, height := c.Size()
+		height := c.Size().Get().Height
 		rowHeight := a.panelRowHeight()
 		step := float64(rowHeight + panelRowGap)
-		first = int(math.Ceil(float64(a.listScroll.Y-panelListPadding) / step))
+		first = int(math.Ceil(float64(a.listScroll.Y()-panelListPadding) / step))
 		padding := float32(panelListPadding)
 		if a.settings.Theme == themeGlass {
 			padding += glassHeaderHeight
 		}
-		bottom := height - statusHeight - a.list.Bounds(c).Y
-		last = min(visibleLast+1, int(math.Floor(float64(a.listScroll.Y+bottom-padding-rowHeight)/step))+1)
+		bottom := height - statusHeight - a.list.Bounds().Y
+		last = min(visibleLast, int(math.Floor(float64(a.listScroll.Y()+bottom-padding-rowHeight)/step))+1)
 	}
 	first = min(n, max(0, first))
 	last = max(first, min(n, last, first+len(quickPasteKeys)))
@@ -63,16 +67,11 @@ func (a *App) quickPasteHint(c *ui.Context, i int) string {
 	return fmt.Sprintf("%s%d", prefix, (i-first+1)%10)
 }
 
-// quickPaste 将数字键对应的可见项目直接粘贴
-func (a *App) quickPaste(c *ui.Context) bool {
-	first, last := a.quickPasteRange(c)
-	for i := first; i < last; i++ {
-		if c.Shortcut(ui.Cmd, quickPasteKeys[i-first]) && a.once() {
-			a.sel = i
-			rec := a.recordAt(i)
-			a.later(func() { a.paste(rec, false) })
-			return true
-		}
+// quickPaste 将数字键对应的完整可见项目直接粘贴
+func (a *App) quickPaste(offset int) {
+	first, last := a.quickPasteRange(ui.Current())
+	if i := first + offset; i < last {
+		a.sel.Set(i)
+		a.paste(a.recordAt(i), false)
 	}
-	return false
 }

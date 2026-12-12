@@ -32,6 +32,9 @@ var (
 	libCG       uintptr
 	libCF       uintptr
 
+	// dlsymObject 仅用于查询导出的对象指针常量，返回常量的存储地址
+	dlsymObject func(lib uintptr, name string) *uintptr
+
 	msgSend                    uintptr
 	poolPushAddr               uintptr
 	poolPopAddr                uintptr
@@ -62,6 +65,15 @@ func mustDlsym(lib uintptr, name string) uintptr {
 	return p
 }
 
+// mustObjectConstant 从系统框架持有的常量地址读取对象指针
+func mustObjectConstant(lib uintptr, name string) uintptr {
+	addr := dlsymObject(lib, name)
+	if addr == nil {
+		panic("native: missing object constant " + name)
+	}
+	return *addr
+}
+
 func load() {
 	libOnce.Do(func() {
 		libObjC = mustDlopen("/usr/lib/libobjc.A.dylib")
@@ -76,6 +88,7 @@ func load() {
 		poolPushAddr = mustDlsym(libObjC, "objc_autoreleasePoolPush")
 		poolPopAddr = mustDlsym(libObjC, "objc_autoreleasePoolPop")
 
+		purego.RegisterLibFunc(&dlsymObject, purego.RTLD_DEFAULT, "dlsym")
 		purego.RegisterLibFunc(&cgEventCreateKeyboardEvent, libCG, "CGEventCreateKeyboardEvent")
 		purego.RegisterLibFunc(&cgEventSetFlags, libCG, "CGEventSetFlags")
 		purego.RegisterLibFunc(&cgEventPost, libCG, "CGEventPost")
@@ -275,10 +288,8 @@ func PromptAccessibility() {
 		return
 	}
 	withPool(func() {
-		keyAddr := mustDlsym(libServices, "kAXTrustedCheckOptionPrompt")
-		key := *(*uintptr)(unsafe.Pointer(keyAddr))
-		trueAddr := mustDlsym(libCF, "kCFBooleanTrue")
-		val := *(*uintptr)(unsafe.Pointer(trueAddr))
+		key := mustObjectConstant(libServices, "kAXTrustedCheckOptionPrompt")
+		val := mustObjectConstant(libCF, "kCFBooleanTrue")
 		if key == 0 || val == 0 {
 			return
 		}

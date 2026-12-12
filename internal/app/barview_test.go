@@ -16,7 +16,7 @@ func TestPasteFailureKeepsSearch(t *testing.T) {
 	for _, form := range []int{formBar, formPanel} {
 		for _, reset := range []bool{false, true} {
 			a := NewApp()
-			a.form = form
+			a.form.Set(form)
 			a.settings = types.DefaultSettings()
 			a.settings.ResetPanelAfterPaste = reset
 			records := []*types.Record{{
@@ -29,9 +29,40 @@ func TestPasteFailureKeepsSearch(t *testing.T) {
 			tt.Key(0, ui.KeyEnter)
 			a.hide()
 			tt.Frame()
-			if a.query != "needle" || len(a.vis) != 1 {
+			if a.query.Peek() != "needle" || len(a.vis.Peek()) != 1 {
 				t.Fatalf("形态 %d 的搜索在粘贴失败或隐藏后丢失，重置开关 %v", form, reset)
 			}
+		}
+	}
+}
+
+// TestPanelRemount 验证从窗口事件之外重新显示时恢复搜索并重新绑定记录与焦点
+func TestPanelRemount(t *testing.T) {
+	for _, form := range []int{formPanel, formBar} {
+		a := NewApp()
+		a.form.Set(form)
+		a.settings = types.DefaultSettings()
+		initTestStore(t, a, &types.Record{ID: "first", Kind: types.KindText, Text: "needle"})
+		a.hidden.Set(true)
+		tt := ui.NewTester(a.view, 1180, panelHeight)
+		defer tt.Close()
+		for range 2 {
+			a.hidden.Set(false)
+			tt.Frame()
+			if !a.search.Focused() || !a.pasteAnchor.Valid() {
+				t.Fatalf("形态 %d 重新显示后未恢复焦点或记录锚点", form)
+			}
+			if a.query.Peek() == "" {
+				tt.Type("needle")
+			}
+			a.hide()
+			tt.Frame()
+			if a.search.Valid() || a.pasteAnchor.Valid() || a.list != nil || a.query.Peek() != "needle" {
+				t.Fatalf("形态 %d 隐藏时未正确释放界面或保留搜索", form)
+			}
+		}
+		if len(tt.Untracked()) != 0 || len(tt.OwnedWrites()) != 0 {
+			t.Fatalf("形态 %d 存在未绑定的状态读取 %v 或挂载时写入 %v", form, tt.Untracked(), tt.OwnedWrites())
 		}
 	}
 }
@@ -41,7 +72,8 @@ func TestPanelClickDirectionKeys(t *testing.T) {
 	for _, theme := range []int{themeClassic, themeGlass} {
 		t.Run(fmt.Sprintf("theme-%d", theme), func(t *testing.T) {
 			a := NewApp()
-			a.form, a.settings = formPanel, types.DefaultSettings()
+			a.form.Set(formPanel)
+			a.settings = types.DefaultSettings()
 			a.settings.Theme = theme
 			var records []*types.Record
 			for i := range 20 {
@@ -49,18 +81,18 @@ func TestPanelClickDirectionKeys(t *testing.T) {
 			}
 			initTestStore(t, a, records...)
 			tt := ui.NewTester(a.view, panelWidth, panelHeight)
-			if err := tt.Click("记录 1"); err != nil || a.sel != 1 {
-				t.Fatalf("鼠标未选中记录：%d，%v", a.sel, err)
+			if err := tt.Click("记录 1"); err != nil || a.sel.Peek() != 1 {
+				t.Fatalf("鼠标未选中记录：%d，%v", a.sel.Peek(), err)
 			}
 			for i, key := range []ui.Key{ui.KeyDown, ui.KeyDown, ui.KeyUp} {
 				tt.Key(0, key)
-				if want := []int{2, 3, 2}[i]; a.sel != want {
-					t.Fatalf("鼠标选中后方向键 %v 未切换选择：得到 %d，期望 %d", key, a.sel, want)
+				if want := []int{2, 3, 2}[i]; a.sel.Peek() != want {
+					t.Fatalf("鼠标选中后方向键 %v 未切换选择：得到 %d，期望 %d", key, a.sel.Peek(), want)
 				}
 			}
 			tt.Key(0, ui.KeySpace)
-			if !a.preview || a.detail == nil || a.detail.ID != records[2].ID || a.sel != 2 {
-				t.Fatalf("鼠标选中后空格未预览当前选择：预览 %v，选择 %d", a.preview, a.sel)
+			if !a.preview.Peek() || a.detail.Peek() == nil || a.detail.Peek().ID != records[2].ID || a.sel.Peek() != 2 {
+				t.Fatalf("鼠标选中后空格未预览当前选择：预览 %v，选择 %d", a.preview.Peek(), a.sel.Peek())
 			}
 		})
 	}
@@ -72,7 +104,7 @@ func TestOperationHintLifetime(t *testing.T) {
 		a := NewApp()
 		a.settings = types.DefaultSettings()
 		a.notify("已复制")
-		tt := ui.NewTester(func(c *ui.Context) { a.statusRow(c, pal(c)) }, 560, 30)
+		tt := ui.NewTester(func() { a.statusRow(pal()) }, 560, 30)
 		tt.Advance(2 * time.Second)
 		if !tt.HasText("已复制") {
 			t.Fatal("普通反馈提前消失")
@@ -94,7 +126,7 @@ func TestOperationHintLifetime(t *testing.T) {
 // TestBarSearchInput 验证反复切换形态后可直接输入搜索并更新筛选结果
 func TestBarSearchInput(t *testing.T) {
 	a := NewApp()
-	a.form = formPanel
+	a.form.Set(formPanel)
 	a.settings = types.DefaultSettings()
 	records := []*types.Record{
 		{ID: "target", Kind: types.KindText, Text: "目标记录 needle"},
@@ -106,16 +138,16 @@ func TestBarSearchInput(t *testing.T) {
 	for _, form := range []int{formBar, formPanel, formBar} {
 		a.setForm(form)
 		if form == formBar {
-			tt.SetSize(1180, barHeight)
+			tt.Resize(1180, barHeight)
 		} else {
-			tt.SetSize(panelWidth, panelHeight)
+			tt.Resize(panelWidth, panelHeight)
 		}
 		if !tt.Focused("搜索记录") {
 			t.Fatalf("切换到形态 %d 后搜索框未自动获得输入焦点", form)
 		}
 		tt.Type("needle")
-		if a.query != "needle" || len(a.vis) != 1 || a.vis[0].ID != records[0].ID {
-			t.Fatalf("搜索未生效：关键词 %q，结果 %d 条", a.query, len(a.vis))
+		if a.query.Peek() != "needle" || len(a.vis.Peek()) != 1 || a.vis.Peek()[0].ID != records[0].ID {
+			t.Fatalf("搜索未生效：关键词 %q，结果 %d 条", a.query.Peek(), len(a.vis.Peek()))
 		}
 		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Key(0, ui.KeyBackspace)
@@ -135,11 +167,11 @@ func TestPanelDirectionKeys(t *testing.T) {
 	tt := ui.NewTester(a.view, 1180, barHeight)
 	for _, form := range []int{formBar, formPanel, formBar} {
 		a.setForm(form)
-		a.sel = 0
+		a.sel.Set(0)
 		if form == formBar {
-			tt.SetSize(1180, barHeight)
+			tt.Resize(1180, barHeight)
 		} else {
-			tt.SetSize(panelWidth, panelHeight)
+			tt.Resize(panelWidth, panelHeight)
 		}
 		next, previous, unusedNext, unusedPrevious := ui.KeyDown, ui.KeyUp, ui.KeyRight, ui.KeyLeft
 		if form == formBar {
@@ -147,28 +179,28 @@ func TestPanelDirectionKeys(t *testing.T) {
 		}
 		for _, key := range []ui.Key{unusedNext, unusedPrevious} {
 			tt.Key(0, key)
-			if a.sel != 0 {
+			if a.sel.Peek() != 0 {
 				t.Fatalf("形态 %d 被错误方向键 %v 改变了选择", form, key)
 			}
 		}
 		for i, key := range []ui.Key{next, next, next, previous} {
 			tt.Key(0, key)
-			if want := []int{1, 2, 2, 1}[i]; a.sel != want {
-				t.Fatalf("形态 %d 的方向键 %v 未正确选择：得到 %d", form, key, a.sel)
+			if want := []int{1, 2, 2, 1}[i]; a.sel.Peek() != want {
+				t.Fatalf("形态 %d 的方向键 %v 未正确选择：得到 %d", form, key, a.sel.Peek())
 			}
 		}
 	}
 	tt.Type("needle")
 	tt.Key(0, ui.KeyLeft)
 	tt.Type("x")
-	if a.query != "needlxe" {
-		t.Fatalf("长条搜索框的左右光标编辑失效：%q", a.query)
+	if a.query.Peek() != "needlxe" {
+		t.Fatalf("长条搜索框的左右光标编辑失效：%q", a.query.Peek())
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("needle")
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyRight)
-	if a.sel != 1 {
+	if a.sel.Peek() != 1 {
 		t.Fatal("退出搜索框后，左右键未能选择筛选结果")
 	}
 }

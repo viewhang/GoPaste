@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -74,18 +75,19 @@ func (a *App) clipboardData(rec *types.Record, plain bool) (transfer.Data, error
 }
 
 // recordDrag 绑定记录移动与拖出，并在拖拽开始时生成避开鼠标的紧凑预览
-func (a *App) recordDrag(c *ui.Context, source ui.Element, rec *types.Record) {
+func (a *App) recordDrag(source ui.Element, rec *types.Record) {
 	if a.dragImage == nil {
 		a.dragImage = image.NewRGBA(image.Rect(0, 0, 96, 32))
 	}
 	preview := a.dragImage
-	p, theme := pal(c), *c.Theme()
+	p, theme := pal(), *currentTheme()
 	source.Drag(rec).DragDataFrom(func() transfer.Data {
-		img := ui.Render(func(c *ui.Context) {
+		img := ui.Render(func() {
+			c := ui.Current()
 			c.SetTheme(&theme)
-			ui.Row(c).Fill().Padding(5).Gap(5).Radius(7).Background(p.surface).AlignItems(ui.Center).Children(func() {
-				thumbTile(c, a.recordThumb(rec), rec, 22)
-				ui.Text(c, recordTitle(rec)).FontSize(10).TextColor(p.text).SingleLine().Grow(1)
+			ui.Row().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(5), style.Gap(5), style.Radius(7), style.Background(p.surface), style.Align(style.Center)).Children(func() {
+				thumbTile(a.recordThumb(rec), rec, 22)
+				ui.Text(recordTitle(rec)).Style(style.FontSize(10), style.TextColor(p.text), style.SingleLine(true), style.Grow(1))
 			})
 		}, 96, 32, 1)
 		draw.Draw(preview, preview.Bounds(), img, image.Point{}, draw.Src)

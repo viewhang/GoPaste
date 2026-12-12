@@ -54,56 +54,56 @@ func TestShots(t *testing.T) {
 		{name: "bar-glass-quick-paste", form: formBar, w: 1180, h: barHeight, dark: true, hold: true, prep: func() { a.settings.Theme = themeGlass }},
 		{name: "panel-glass-quick-paste", form: formPanel, w: panelWidth, h: panelHeight, dark: true, hold: true, prep: func() { a.settings.Theme = themeGlass }},
 		{name: "bar-preview", form: formBar, w: 1180, h: barHeight + barPreview, prep: func() {
-			a.preview = true
-			a.detail = a.fullRecord(a.recordAt(2))
+			a.preview.Set(true)
+			a.detail.Set(a.fullRecord(a.recordAt(2)))
 		}},
 		{name: "bar-glass-preview", form: formBar, w: 1180, h: barHeight + barPreview, prep: func() {
 			a.settings.Theme = themeGlass
-			a.preview = true
-			a.detail = a.fullRecord(a.recordAt(2))
+			a.preview.Set(true)
+			a.detail.Set(a.fullRecord(a.recordAt(2)))
 		}},
 		{name: "panel-search", form: formPanel, w: panelWidth, h: panelHeight, prep: func() {
-			a.query = "报告"
-			a.tab = 0
+			a.query.Set("报告")
+			a.tab.Set(0)
 		}},
 		{name: "panel-smart-list", form: formPanel, w: panelWidth, h: panelHeight, prep: func() {
 			a.newTab(true)
-			a.prompt.value = "合同文档"
-			a.prompt.tab.Rules = []types.ListRule{
+			a.prompt.Peek().value = "合同文档"
+			a.prompt.Peek().tab.Rules = []types.ListRule{
 				{Field: types.RuleExtension, Value: "pdf, docx"},
 				{Field: types.RuleKeyword, Value: "合同"},
 			}
 		}},
 		{name: "bar-smart-list", form: formBar, w: 1180, h: barHeight, prep: func() {
 			a.newTab(true)
-			a.prompt.value = "文档"
+			a.prompt.Peek().value = "文档"
 		}},
 		{name: "panel-glass-smart-list", form: formPanel, w: panelWidth, h: panelHeight, prep: func() {
 			a.settings.Theme = themeGlass
 			a.newTab(true)
-			a.prompt.value = "合同文档"
+			a.prompt.Peek().value = "合同文档"
 		}},
 		{name: "panel-glass-smart-list-dark", form: formPanel, w: panelWidth, h: panelHeight, dark: true, prep: func() {
 			a.settings.Theme = themeGlass
 			a.newTab(true)
-			a.prompt.value = "合同文档"
+			a.prompt.Peek().value = "合同文档"
 		}},
 	}
 	for _, s := range shots {
 		s := s
-		a.form = s.form
-		a.preview = false
-		a.detail = nil
-		a.query = ""
-		a.tab = 0
-		a.sel = 1
-		a.prompt = nil
+		a.form.Set(s.form)
+		a.preview.Set(false)
+		a.detail.Set(nil)
+		a.query.Set("")
+		a.tab.Set(0)
+		a.sel.Set(1)
+		a.prompt.Set(nil)
 		a.settings.Theme = themeClassic
 		if s.prep != nil {
 			s.prep()
 		}
 		t.Log("render", s.name)
-		tt := ui.NewTester(a.view, s.w, s.h)
+		tt := ui.NewTester(a.view, float32(s.w), float32(s.h))
 		tt.SetDark(s.dark)
 		for i := 0; i < 3; i++ {
 			tt.Frame()
@@ -112,12 +112,13 @@ func TestShots(t *testing.T) {
 			tt.HoldModifiers(ui.Cmd)
 		}
 		writePNG(t, filepath.Join(out, s.name+".png"), tt.Image())
+		tt.Close()
 		t.Log("wrote", s.name)
 	}
 
 	// 设置使用独立窗口，预览同时覆盖两种主题与明暗外观
-	a.form = formBar
-	a.prompt = nil
+	a.form.Set(formBar)
+	a.prompt.Set(nil)
 	for _, shot := range []struct {
 		name  string
 		theme int
@@ -129,20 +130,21 @@ func TestShots(t *testing.T) {
 		{"settings-glass-dark", themeGlass, true},
 	} {
 		a.settings.Theme = shot.theme
-		a.settingsPage = "general"
+		a.settingsPage.Set("general")
 		set := ui.NewTester(a.settingsView, 780, 600)
 		set.SetDark(shot.dark)
 		set.SetTitleBar(ui.TitleBar{Height: 28, Left: 72})
 		writePNG(t, filepath.Join(out, shot.name+".png"), set.Image())
 		if shot.theme == themeGlass {
-			set.Scroll(500, 100, 0, 160)
+			set.Scroll(ui.Point{X: 500, Y: 100}, 0, 160)
 			writePNG(t, filepath.Join(out, shot.name+"-scrolled.png"), set.Image())
 		}
 		for _, page := range []string{"shortcuts", "privacy", "advanced", "about"} {
-			a.settingsPage = page
+			a.settingsPage.Set(page)
 			set.Frame()
 			writePNG(t, filepath.Join(out, shot.name+"-"+page+".png"), set.Image())
 		}
+		set.Close()
 	}
 }
 

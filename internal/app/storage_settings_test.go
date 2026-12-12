@@ -19,7 +19,7 @@ func TestHistoryStorageSetting(t *testing.T) {
 	defer st.Close()
 	a := NewApp()
 	a.st, a.settings = st, st.Settings()
-	tt := ui.NewTester(func(c *ui.Context) { a.settingsHistory(c, pal(c)) }, 560, 400)
+	tt := ui.NewTester(func() { a.settingsHistory(pal()) }, 560, 400)
 	unit, ok := tt.Find("MiB")
 	if !ok || unit.Y < 0 || unit.Y+unit.H > 400 {
 		t.Fatal("历史容量控件未显示")
@@ -32,7 +32,7 @@ func TestHistoryStorageSetting(t *testing.T) {
 		writePNG(t, filepath.Join(out, "history-storage.png"), tt.Image())
 	}
 	// 输入框位于容量单位左侧，避开右侧的步进按钮
-	tt.ClickAt(unit.X-110, unit.Y+unit.H/2)
+	tt.ClickAt(ui.Point{X: unit.X - 110, Y: unit.Y + unit.H/2})
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("512")
 	if a.settings.HistoryLimitMiB != 512 || st.Settings().HistoryLimitMiB != 512 {

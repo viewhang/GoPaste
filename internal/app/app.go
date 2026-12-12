@@ -69,24 +69,31 @@ type App struct {
 
 	settings types.Settings
 
-	query string
-	tab   int
-	sel   int
+	query *ui.Signal[string]
+	tab   *ui.Signal[int]
+	sel   *ui.Signal[int]
 
-	preview bool
-	detail  *types.Record
+	preview *ui.Signal[bool]
+	detail  *ui.Signal[*types.Record]
 
-	form int
+	form *ui.Signal[int]
 	// placing 标记程序正在设置窗口位置与尺寸
 	placing bool
 
-	search ui.Handle
-	list   ui.ListState
-	strip  ui.ScrollState
-	// pasteAnchor 定位当前记录或预览区域的粘贴格式菜单
-	pasteAnchor ui.Handle
-	// listScroll 保存浮动面板列表的滚动位置
-	listScroll ui.ScrollState
+	// search 和 list 只引用当前挂载的搜索框与虚拟列表
+	search            ui.Element
+	list              *ui.ListElement[*types.Record, string]
+	strip, listScroll *ui.ScrollState
+	// stripOffset 在键盘跳转时提前挂载目标卡片，滚动后与实际位置同步
+	stripOffset *ui.Signal[float32]
+	// pasteAnchor 只跟随当前选中项或预览的屏幕位置
+	pasteAnchor ui.Element
+	// hidden 在收起时卸载面板，避免保留图片和记录
+	hidden *ui.Signal[bool]
+	// preferences 通知依赖偏好的视图重新读取持久化设置
+	preferences *ui.Signal[int]
+	// updatesChanged 通知设置页刷新更新状态
+	updatesChanged *ui.Signal[int]
 
 	hotkey string
 
@@ -106,8 +113,7 @@ type App struct {
 	// pages 最多保留两个分页摘要，避免滚动后积累完整历史
 	pages     map[int][]*types.Record
 	pageOrder []int
-	vis       []*types.Record
-	acted     bool
+	vis       *ui.Signal[[]*types.Record]
 	// filterValid 标记筛选结果是否仍对应当前记录与列表规则
 	filterValid bool
 	// filterQuery 保存最近一次筛选使用的搜索词
@@ -115,30 +121,31 @@ type App struct {
 	// filterTab 保存最近一次筛选使用的列表位置
 	filterTab int
 
-	pending []func()
+	// later 将原生菜单与系统操作延后到当前事件结束后执行
+	later func(func())
 
-	prompt         *promptState
-	recording      string
-	shortcutError  string
+	prompt         *ui.Signal[*promptState]
+	recording      *ui.Signal[string]
+	shortcutError  *ui.Signal[string]
 	updatesEnabled bool
 	// updateMirrorInput 保存镜像地址输入框中尚未应用的内容
-	updateMirrorInput string
+	updateMirrorInput *ui.Signal[string]
 	// updateMirrorError 显示镜像地址的校验错误
-	updateMirrorError string
+	updateMirrorError *ui.Signal[string]
 	// settingsPage 保存设置窗口当前选中的分类
-	settingsPage string
+	settingsPage *ui.Signal[string]
 	// installedApps 缓存设置窗口打开时的本机应用列表
-	installedApps []mygo.InstalledApp
+	installedApps *ui.Signal[[]mygo.InstalledApp]
 	// choosingExcludedApps 标记应用选择器正在打开以避免重复弹窗
-	choosingExcludedApps bool
-	hintFlash            string
-	hintUntil            time.Time
+	choosingExcludedApps *ui.Signal[bool]
+	hintFlash            *ui.Signal[string]
+	hintUntil            *ui.Signal[time.Time]
 	// hintOpen 标记完整操作反馈是否正在显示
-	hintOpen bool
+	hintOpen *ui.Signal[bool]
 	// fileAuthorization 保存待授权文件夹与原粘贴操作
 	fileAuthorization *fileAuthorization
 	// choosingPasteFolder 标记授权选择器正在打开以保持面板
-	choosingPasteFolder bool
+	choosingPasteFolder *ui.Signal[bool]
 	lastReload          time.Time
 }
 
@@ -146,12 +153,37 @@ type App struct {
 func NewApp() *App {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &App{
-		ctx:          ctx,
-		cancel:       cancel,
-		imageScale:   1,
-		legacyPNGs:   make(map[string]bool),
-		previews:     previewQueue{pending: make(map[string]string)},
-		settingsPage: "general",
+		ctx:                  ctx,
+		cancel:               cancel,
+		imageScale:           1,
+		legacyPNGs:           make(map[string]bool),
+		previews:             previewQueue{pending: make(map[string]string)},
+		settingsPage:         ui.NewSignal("general"),
+		sel:                  ui.NewSignal(0),
+		query:                ui.NewSignal(""),
+		tab:                  ui.NewSignal(0),
+		form:                 ui.NewSignal(formBar),
+		preview:              ui.NewSignal(false),
+		detail:               ui.NewSignal[*types.Record](nil),
+		vis:                  ui.NewSignalFunc[[]*types.Record](nil, nil),
+		hidden:               ui.NewSignal(false),
+		preferences:          ui.NewSignal(0),
+		installedApps:        ui.NewSignalFunc[[]mygo.InstalledApp](nil, nil),
+		choosingExcludedApps: ui.NewSignal(false),
+		choosingPasteFolder:  ui.NewSignal(false),
+		updateMirrorInput:    ui.NewSignal(""),
+		updatesChanged:       ui.NewSignal(0),
+		prompt:               ui.NewSignal[*promptState](nil),
+		recording:            ui.NewSignal(""),
+		shortcutError:        ui.NewSignal(""),
+		updateMirrorError:    ui.NewSignal(""),
+		hintFlash:            ui.NewSignal(""),
+		hintUntil:            ui.NewSignal(time.Time{}),
+		hintOpen:             ui.NewSignal(false),
+		listScroll:           ui.NewScrollState(),
+		strip:                ui.NewScrollState(),
+		stripOffset:          ui.NewSignal(float32(0)),
+		later:                func(fn func()) { ui.Current().Post(fn) },
 	}
 }
 
@@ -173,10 +205,11 @@ func (a *App) ready() {
 	a.reload()
 	setUpdateMirror(a.settings.UpdateMirror)
 	if a.settings.Form == formPanel {
-		a.form = formPanel
+		a.form.Set(formPanel)
 	}
 	shellReady = true
 
+	a.hidden.Set(true)
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "GoPaste",
 		Width:             panelWidth,
@@ -206,7 +239,6 @@ func (a *App) ready() {
 	})
 	a.win.OnResize(a.resize)
 	a.place(true)
-
 	a.setUpTray()
 
 	a.watch = clip.New(st, func(rec *types.Record) {
@@ -273,29 +305,29 @@ func (a *App) reload() {
 	a.lastReload = time.Now()
 	a.settings = a.st.Settings()
 	a.filterValid = false
-	a.vis = a.filtered()
+	a.filtered()
 	a.clampSel()
-	if a.detail != nil {
-		if r, ok := a.st.Get(a.detail.ID); ok {
-			a.detail = r
+	if detail := a.detail.Peek(); detail != nil {
+		if r, ok := a.st.Get(detail.ID); ok {
+			a.detail.Set(r)
 		} else {
-			a.detail = nil
-			a.preview = false
+			a.detail.Set(nil)
+			a.preview.Set(false)
 			a.releasePreview()
 		}
 	}
 }
 
 func (a *App) clampSel() {
-	if len(a.vis) == 0 {
-		a.sel = 0
+	if len(a.vis.Peek()) == 0 {
+		a.sel.Set(0)
 		return
 	}
-	if a.sel >= len(a.vis) {
-		a.sel = len(a.vis) - 1
+	if a.sel.Peek() >= len(a.vis.Peek()) {
+		a.sel.Set(len(a.vis.Peek()) - 1)
 	}
-	if a.sel < 0 {
-		a.sel = 0
+	if a.sel.Peek() < 0 {
+		a.sel.Set(0)
 	}
 }
 
@@ -303,27 +335,27 @@ func (a *App) clampSel() {
 
 // filtered 在记录、列表或搜索词变化时筛选记录并复用未变化的结果
 func (a *App) filtered() []*types.Record {
-	if a.filterValid && a.filterQuery == a.query && a.filterTab == a.tab {
-		return a.vis
+	if a.filterValid && a.filterQuery == a.query.Peek() && a.filterTab == a.tab.Peek() {
+		return a.vis.Peek()
 	}
-	out, err := a.st.IDs(a.currentTab(), a.query)
+	out, err := a.st.IDs(a.currentTab(), a.query.Peek())
 	if err != nil {
 		a.storageError(err)
 	}
 	a.pages = make(map[int][]*types.Record)
 	a.pageOrder = nil
-	a.vis = out
-	a.filterValid, a.filterQuery, a.filterTab = true, a.query, a.tab
+	a.filterValid, a.filterQuery, a.filterTab = true, a.query.Peek(), a.tab.Peek()
+	a.vis.Set(out)
 	return out
 }
 
 // selected 返回正在预览的完整记录或列表中选中的卡片摘要
 func (a *App) selected() *types.Record {
-	if a.preview {
-		return a.detail
+	if a.preview.Peek() {
+		return a.detail.Peek()
 	}
-	if a.sel >= 0 && a.sel < len(a.vis) {
-		return a.recordAt(a.sel)
+	if a.sel.Peek() >= 0 && a.sel.Peek() < len(a.vis.Peek()) {
+		return a.recordAt(a.sel.Peek())
 	}
 	return nil
 }
@@ -337,15 +369,15 @@ func (a *App) recordAt(i int) *types.Record {
 		a.pageOrder = append(slices.DeleteFunc(a.pageOrder, func(p int) bool { return p == page }), page)
 		return records[i%pageSize]
 	}
-	start, end := page*pageSize, min((page+1)*pageSize, len(a.vis))
+	start, end := page*pageSize, min((page+1)*pageSize, len(a.vis.Peek()))
 	ids := make([]string, end-start)
 	for j := range ids {
-		ids[j] = a.vis[start+j].ID
+		ids[j] = a.vis.Peek()[start+j].ID
 	}
 	records, err := a.st.Summaries(ids)
 	if err != nil {
 		a.storageError(err)
-		return a.vis[i]
+		return a.vis.Peek()[i]
 	}
 	byID := make(map[string]*types.Record, len(records))
 	for _, r := range records {
@@ -355,7 +387,7 @@ func (a *App) recordAt(i int) *types.Record {
 	for j, id := range ids {
 		ordered[j] = byID[id]
 		if ordered[j] == nil {
-			ordered[j] = a.vis[start+j]
+			ordered[j] = a.vis.Peek()[start+j]
 		}
 	}
 	if a.pages == nil {
@@ -407,9 +439,9 @@ func (a *App) place(reposition bool) {
 	a.placing = true
 	defer func() { a.placing = false }()
 	bounds := a.windowBounds(pt, area, current)
-	if a.form == formBar {
+	if a.form.Peek() == formBar {
 		minHeight := barHeight
-		if a.preview {
+		if a.preview.Peek() {
 			minHeight += barPreview
 		}
 		a.win.SetMinimumSize(area.Width, min(minHeight, area.Height))
@@ -423,12 +455,12 @@ func (a *App) place(reposition bool) {
 
 // windowBounds 保留浮动面板的当前边界或计算首次定位与贴底长条尺寸
 func (a *App) windowBounds(pt mygo.Point, area mygo.Rectangle, current *mygo.Rectangle) mygo.Rectangle {
-	if a.form == formPanel && current != nil {
+	if a.form.Peek() == formPanel && current != nil {
 		return *current
 	}
-	if a.form == formBar {
+	if a.form.Peek() == formBar {
 		h := max(a.settings.BarHeight, barHeight)
-		if a.preview {
+		if a.preview.Peek() {
 			h += barPreview
 		}
 		h = min(h, area.Height)
@@ -470,14 +502,14 @@ func (a *App) resize() {
 		return
 	}
 	bounds := a.win.Bounds()
-	if a.form == formBar {
+	if a.form.Peek() == formBar {
 		area := mygo.Screen.DisplayMatching(bounds).WorkArea
 		y := area.Y + area.Height - bounds.Height
 		if bounds.Y != y {
 			a.win.SetPosition(bounds.X, y)
 		}
 		h := bounds.Height
-		if a.preview {
+		if a.preview.Peek() {
 			h -= barPreview
 		}
 		if h != a.settings.BarHeight {
@@ -518,34 +550,29 @@ func (a *App) show() {
 		return
 	}
 	a.reload()
-	a.preview = false
-	a.detail = nil
+	a.preview.Set(false)
+	a.detail.Set(nil)
 	a.releasePreview()
-	a.sel = 0
+	a.sel.Set(0)
 	a.place(!a.win.IsVisible())
+	a.imageScale = mygo.Screen.DisplayMatching(a.win.Bounds()).ScaleFactor
+	a.hidden.Set(false)
 	a.win.Show()
 	a.win.Focus()
 	a.search.Focus()
-	a.list.ScrollIntoView(0)
-	a.showOnScreenHint()
-}
-
-func (a *App) showOnScreenHint() {
-	// Give the panel a moment to find the pointers of the screen it was
-	// placed on, then draw once more: a first frame can be a little off.
-	if a.win != nil {
-		a.win.Invalidate()
-	}
+	a.listScroll.ScrollTo(0, 0)
+	a.scrollStrip(0)
 }
 
 // hide 在未选择授权文件夹时隐藏剪贴板面板并释放图片缓存
 func (a *App) hide() {
-	if a.choosingPasteFolder {
+	if a.choosingPasteFolder.Peek() {
 		return
 	}
-	a.hintOpen = false
-	a.preview = false
-	a.detail = nil
+	a.hidden.Set(true)
+	a.hintOpen.Set(false)
+	a.preview.Set(false)
+	a.detail.Set(nil)
 	a.releaseImages()
 	if a.win != nil {
 		a.win.Hide()
@@ -570,17 +597,16 @@ func (a *App) openPanel() {
 
 // setForm 保存面板形态并重置预览与窗口布局
 func (a *App) setForm(form int) {
-	if form == a.form {
+	if form == a.form.Peek() {
 		return
 	}
-	a.form = form
-	a.preview = false
-	a.detail = nil
+	a.preview.Set(false)
+	a.form.Set(form)
+	a.detail.Set(nil)
 	a.releasePreview()
 	a.setSetting(func(s *types.Settings) { s.Form = form })
 	if a.win != nil {
 		a.place(true)
-		a.win.Invalidate()
 	}
 	a.refreshTray()
 }
@@ -600,7 +626,7 @@ func (a *App) setSetting(fn func(*types.Settings)) {
 	}
 	if next.Hotkey != prev.Hotkey {
 		if err := a.registerHotkey(next.Hotkey); err != nil {
-			a.shortcutError = err.Error()
+			a.shortcutError.Set(err.Error())
 			return
 		}
 	}
@@ -628,12 +654,7 @@ func (a *App) setSetting(fn func(*types.Settings)) {
 	if next.Paused != prev.Paused || next.Hotkey != prev.Hotkey {
 		a.refreshTray()
 	}
-	if a.win != nil {
-		a.win.Invalidate()
-	}
-	if a.setWin != nil {
-		a.setWin.Invalidate()
-	}
+	a.preferences.Set(a.preferences.Peek() + 1)
 }
 
 // applyHotkey 注册设置中的全局呼出快捷键
@@ -669,33 +690,23 @@ func (a *App) storageError(err error) {
 
 // toast 显示持续保留的错误与权限提示
 func (a *App) toast(msg string) {
-	a.hintFlash = msg
-	a.hintUntil = time.Time{}
-	a.hintOpen = false
+	a.hintFlash.Set(msg)
+	a.hintUntil.Set(time.Time{})
+	a.hintOpen.Set(false)
 	a.fileAuthorization = nil
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 // notify 显示三秒后自动消失的操作提示
 func (a *App) notify(msg string) {
 	a.toast(msg)
-	a.hintUntil = time.Now().Add(3 * time.Second)
-}
-
-func (a *App) once() bool {
-	if a.acted {
-		return false
-	}
-	a.acted = true
-	return true
+	a.hintUntil.Set(time.Now().Add(3 * time.Second))
 }
 
 // openSettings 显示设置窗口并在关闭后结束快捷键录制
 func (a *App) openSettings() {
 	if a.setWin == nil {
-		a.updateMirrorInput, a.updateMirrorError = a.settings.UpdateMirror, ""
+		a.updateMirrorInput.Set(a.settings.UpdateMirror)
+		a.updateMirrorError.Set("")
 		a.setWin = mygo.NewWindow(mygo.WindowOptions{
 			Title:           locales.SettingsTitle(),
 			Width:           780,
@@ -709,7 +720,7 @@ func (a *App) openSettings() {
 		})
 		a.setWin.OnClosed(func() {
 			a.setWin = nil
-			a.recording = ""
+			a.recording.Set("")
 		})
 	}
 	a.setWin.Show()

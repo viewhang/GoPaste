@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	updatenative "github.com/egoist/mygo/plugins/updater/native"
 
 	"gopaste/internal/assets"
 	"gopaste/internal/locales"
@@ -29,7 +28,7 @@ func Run() {
 		return
 	}
 	mygo.App.WhenReady(a.ready)
-	mygo.Use(updatenative.New(updater.Options{
+	mygo.Use(updater.New(updater.Options{
 		Icon: assets.AppIcon,
 		Strings: map[string]updater.Strings{
 			"zh-Hans": {
@@ -44,9 +43,7 @@ func Run() {
 	}))
 	mygo.App.OnLocaleChanged(a.refreshLanguage)
 	updater.OnChange(func() {
-		if a.setWin != nil {
-			a.setWin.Invalidate()
-		}
+		a.updatesChanged.Set(a.updatesChanged.Peek() + 1)
 	})
 	mygo.App.OnSecondInstance(func([]string, string) { a.show() })
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) { a.shutdown() })

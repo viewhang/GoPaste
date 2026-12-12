@@ -40,18 +40,19 @@ func TestSourceIconWithImagePreview(t *testing.T) {
 	}
 	for _, form := range []int{formBar, formPanel} {
 		a := NewApp()
-		a.st, a.form = st, form
+		a.st = st
+		a.form.Set(form)
 		width, height := cardW, barHeight
 		if form == formPanel {
 			width, height = panelWidth, 58
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
 			if form == formBar {
-				a.barCard(c, rec, 0)
+				a.barCard(rec, 0, ui.NewSelector(a.sel))
 			} else {
-				a.panelRow(c, rec, 0)
+				a.panelRow(rec, 0, ui.NewSelector(a.sel))
 			}
-		}, width, height)
+		}, float32(width), float32(height))
 		if _, ok := tt.Find("来源应用：测试应用"); !ok {
 			t.Fatalf("形态 %d 未显示来源应用图标", form)
 		}
@@ -77,12 +78,12 @@ func TestSourceIconWithImagePreview(t *testing.T) {
 func TestBarSelectionKeepsTextLayout(t *testing.T) {
 	a := NewApp()
 	rec := &types.Record{Kind: types.KindText, Text: "选中前后正文的宽度应保持一致，避免文字重新换行"}
-	tt := ui.NewTester(func(c *ui.Context) { a.barCard(c, rec, 0) }, cardW, barHeight)
+	tt := ui.NewTester(func() { a.barCard(rec, 0, ui.NewSelector(a.sel)) }, cardW, barHeight)
 	selected, ok := tt.Find(rec.Text)
 	if !ok {
 		t.Fatal("未找到卡片正文")
 	}
-	a.sel = 1
+	a.sel.Set(1)
 	tt.Frame()
 	unselected, ok := tt.Find(rec.Text)
 	if !ok || selected != unselected {

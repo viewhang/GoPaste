@@ -51,18 +51,18 @@ func TestFileAuthorization(t *testing.T) {
 			}
 		})
 		permission := errors.Is(cause, fs.ErrPermission)
-		if !errors.Is(err, cause) || !strings.Contains(a.hintFlash, path) ||
-			strings.Contains(a.hintFlash, locales.FileReadPermissionDenied()) != permission {
+		if !errors.Is(err, cause) || !strings.Contains(a.hintFlash.Peek(), path) ||
+			strings.Contains(a.hintFlash.Peek(), locales.FileReadPermissionDenied()) != permission {
 			t.Fatalf("错误分类或完整原因丢失：%v", err)
 		}
 		if !isDarwin || !permission {
-			if a.fileAuthorization != nil || a.hintOpen {
+			if a.fileAuthorization != nil || a.hintOpen.Peek() {
 				t.Fatal("不适用的错误触发了文件授权")
 			}
 			continue
 		}
 		request := a.fileAuthorization
-		if request == nil || !a.hintOpen || request.path != dir {
+		if request == nil || !a.hintOpen.Peek() || request.path != dir {
 			t.Fatal("权限失败未定位原文件所在文件夹")
 		}
 		a.finishFileAuthorization(request, nil, nil)
@@ -70,11 +70,11 @@ func TestFileAuthorization(t *testing.T) {
 			t.Fatal("取消授权仍执行粘贴或丢失重试入口")
 		}
 		a.finishFileAuthorization(request, []string{other}, nil)
-		if resumed != 0 || !a.hintOpen || !strings.Contains(a.hintFlash, locales.SelectContainingFolder()) {
+		if resumed != 0 || !a.hintOpen.Peek() || !strings.Contains(a.hintFlash.Peek(), locales.SelectContainingFolder()) {
 			t.Fatal("选择无关文件夹后仍粘贴或未说明原因")
 		}
 		a.finishFileAuthorization(request, nil, syscall.EIO)
-		if resumed != 0 || a.fileAuthorization != request || !strings.Contains(a.hintFlash, syscall.EIO.Error()) {
+		if resumed != 0 || a.fileAuthorization != request || !strings.Contains(a.hintFlash.Peek(), syscall.EIO.Error()) {
 			t.Fatal("系统选择器失败后丢失完整原因或重试入口")
 		}
 		selected := resolved
@@ -82,7 +82,7 @@ func TestFileAuthorization(t *testing.T) {
 			selected = root
 		}
 		a.finishFileAuthorization(request, []string{selected}, nil)
-		if resumed != 1 || a.hintOpen || a.hintFlash != "" || a.fileAuthorization != nil {
+		if resumed != 1 || a.hintOpen.Peek() || a.hintFlash.Peek() != "" || a.fileAuthorization != nil {
 			t.Fatal("授权后未继续粘贴或清除旧错误")
 		}
 	}
@@ -103,7 +103,8 @@ func TestHintDetails(t *testing.T) {
 		for _, theme := range []int{themeClassic, themeGlass} {
 			t.Run(fmt.Sprintf("form-%d-theme-%d", form, theme), func(t *testing.T) {
 				a := NewApp()
-				a.form, a.settings.Theme = form, theme
+				a.form.Set(form)
+				a.settings.Theme = theme
 				records := []*types.Record{{ID: "one", Kind: types.KindText, Text: "记录一"}, {ID: "two", Kind: types.KindText, Text: "记录二"}}
 				initTestStore(t, a, records...)
 				message := locales.FileReadPermissionDenied() + "\nopen /Users/test/Library/Containers/" + strings.Repeat("long-path/", 80) + "图片.jpg: operation not permitted"
@@ -113,11 +114,11 @@ func TestHintDetails(t *testing.T) {
 				if form == formBar {
 					width, height = 900, 238
 				}
-				tt := ui.NewTester(a.view, width, height)
+				tt := ui.NewTester(a.view, float32(width), float32(height))
 				if err := tt.Click(locales.FileReadPermissionDenied()); err != nil {
 					t.Fatal(err)
 				}
-				if !a.hintOpen || !tt.HasText(message) || !tt.HasText(locales.OperationDetails()) {
+				if !a.hintOpen.Peek() || !tt.HasText(message) || !tt.HasText(locales.OperationDetails()) {
 					t.Fatal("点击提示后未显示完整错误")
 				}
 				button, ok := tt.Find(locales.Done())
@@ -128,17 +129,17 @@ func TestHintDetails(t *testing.T) {
 				if !ok || button.Y < 0 || button.Y+button.H > float32(height) {
 					t.Fatalf("长错误挤出文件夹授权按钮：%+v", button)
 				}
-				tt.Scroll(float32(width)/2, float32(height)/2, 0, 2000)
+				tt.Scroll(ui.Point{X: float32(width) / 2, Y: float32(height) / 2}, 0, 2000)
 				if os.Getenv("SHOTS") != "" {
 					writePNG(t, filepath.Join("..", "..", ".mygo", "shots", fmt.Sprintf("file-error-%d-%d.png", form, theme)), tt.Image())
 				}
 				tt.Key(0, ui.KeyDown)
 				tt.Key(0, ui.KeySpace)
-				if a.sel != 0 || a.preview {
+				if a.sel.Peek() != 0 || a.preview.Peek() {
 					t.Fatal("详情窗口的按键操作穿透到历史记录")
 				}
 				tt.Key(0, ui.KeyEscape)
-				if a.hintOpen || a.hintFlash != message {
+				if a.hintOpen.Peek() || a.hintFlash.Peek() != message {
 					t.Fatal("关闭详情时丢失错误信息或未关闭")
 				}
 			})

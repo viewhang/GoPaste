@@ -152,19 +152,21 @@ func TestPasteAsImageFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := NewApp()
+	pending := 0
+	a.later = func(func()) { pending++ }
 	records := []*types.Record{{ID: "finder-image", Kind: types.KindFile, Files: []types.FileRef{{Path: path, Name: filepath.Base(path)}}}}
 	initTestStore(t, a, records...)
 	rec := a.recordAt(0)
 	if !rec.Summary {
 		t.Fatal("未读取到图片文件摘要")
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Button(c, "record").ContextMenu(func(m *ui.Menu) { a.cardMenu(c, m, rec) })
+	tt := ui.NewTester(func() {
+		ui.Button("record").ContextMenu(func(m *ui.Menu) { a.cardMenu(m, rec) })
 	}, 300, 200)
 	if err := tt.RightClick("record"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem(locales.PasteAs(), "Markdown"); err != nil || len(a.pending) != 1 {
+	if err := tt.ChooseMenuItem(locales.PasteAs(), "Markdown"); err != nil || pending != 1 {
 		t.Fatalf("Finder 图片文件未提供 Markdown 粘贴入口：%v", err)
 	}
 	data, err := a.pasteAsData(rec, pasteMarkdown, nil)
@@ -240,12 +242,14 @@ func TestPasteAsFileMenu(t *testing.T) {
 		for _, name := range []string{"图片.PNG", "视频.mp4", "文档.txt"} {
 			for _, preview := range []bool{false, true} {
 				a := NewApp()
+				pending := 0
+				a.later = func(func()) { pending++ }
 				rec := &types.Record{ID: "file", Kind: types.KindFile, Files: []types.FileRef{{Path: filepath.Join(t.TempDir(), name), Name: name}}}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
 					if preview {
-						a.previewBody(c, pal(c), rec)
+						a.previewBody(pal(), rec)
 					} else {
-						ui.Button(c, name).ContextMenu(func(m *ui.Menu) { a.cardMenu(c, m, rec) })
+						ui.Button(name).ContextMenu(func(m *ui.Menu) { a.cardMenu(m, rec) })
 					}
 				}, 520, 250)
 				tt.SetLocale(tag)
@@ -258,10 +262,10 @@ func TestPasteAsFileMenu(t *testing.T) {
 							t.Fatalf("文件菜单仍显示复制入口：%s", item)
 						}
 					}
-					if err := tt.ChooseMenuItem(locales.PasteAs(), label); err != nil || len(a.pending) != 1 {
+					if err := tt.ChooseMenuItem(locales.PasteAs(), label); err != nil || pending != 1 {
 						t.Fatalf("%s 文件 %s 的 %s 菜单不正确，预览 %t：%v", tag, name, label, preview, err)
 					}
-					a.pending = nil
+					pending = 0
 				}
 			}
 		}
@@ -274,13 +278,15 @@ func TestPasteAsMenu(t *testing.T) {
 		t.Setenv("MYGO_LOCALE", tag)
 		for _, kind := range []types.Kind{types.KindText, types.KindLink, types.KindImage, types.KindColor, types.KindFile} {
 			a := NewApp()
+			pending := 0
+			a.later = func(func()) { pending++ }
 			rec := &types.Record{Kind: kind}
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Button(c, "record").ContextMenu(func(m *ui.Menu) { a.cardMenu(c, m, rec) })
+			tt := ui.NewTester(func() {
+				ui.Button("record").ContextMenu(func(m *ui.Menu) { a.cardMenu(m, rec) })
 			}, 300, 200)
 			tt.SetLocale(tag)
 			if kind == types.KindLink {
-				preview := ui.NewTester(func(c *ui.Context) { a.previewBody(c, pal(c), rec) }, 520, 250)
+				preview := ui.NewTester(func() { a.previewBody(pal(), rec) }, 520, 250)
 				preview.SetLocale(tag)
 				if preview.HasText("复制链接") || preview.HasText("Copy URL") {
 					t.Fatal("链接预览仍显示复制链接按钮")
@@ -311,10 +317,10 @@ func TestPasteAsMenu(t *testing.T) {
 				if want {
 					queued = 1
 				}
-				if (err == nil) != want || len(a.pending) != queued {
-					t.Fatalf("%s 类型 %s 的 %s 选项不正确：%v，待执行 %d", tag, kind, label, err, len(a.pending))
+				if (err == nil) != want || pending != queued {
+					t.Fatalf("%s 类型 %s 的 %s 选项不正确：%v，待执行 %d", tag, kind, label, err, pending)
 				}
-				a.pending = nil
+				pending = 0
 				tt.CloseMenu()
 			}
 		}

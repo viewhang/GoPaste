@@ -77,7 +77,7 @@ func TestClipboardFileAccess(t *testing.T) {
 		t.Fatalf("无权读取原文件时仍提供了文件引用：%v", err)
 	}
 	a.paste(rec, false)
-	if isDarwin && (a.fileAuthorization == nil || a.fileAuthorization.path != dir || !a.hintOpen) {
+	if isDarwin && (a.fileAuthorization == nil || a.fileAuthorization.path != dir || !a.hintOpen.Peek()) {
 		t.Fatal("粘贴遇到文件权限错误时未显示所在文件夹的授权入口")
 	}
 }

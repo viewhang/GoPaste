@@ -39,9 +39,9 @@ func (a *App) refreshTray() {
 		}},
 		{Label: locales.Settings(), Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
 		mygo.Separator(),
-		{Label: locales.BottomBar(), Type: mygo.MenuItemRadio, Checked: a.form == formBar,
+		{Label: locales.BottomBar(), Type: mygo.MenuItemRadio, Checked: a.form.Peek() == formBar,
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.setForm(formBar) }},
-		{Label: locales.PointerPanel(), Type: mygo.MenuItemRadio, Checked: a.form == formPanel,
+		{Label: locales.PointerPanel(), Type: mygo.MenuItemRadio, Checked: a.form.Peek() == formPanel,
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.setForm(formPanel) }},
 		mygo.Separator(),
 		{Label: locales.PauseRecording(), Type: mygo.MenuItemCheckbox, Checked: a.settings.Paused,
@@ -72,9 +72,6 @@ func (a *App) refreshTray() {
 				}
 			}
 			a.reload()
-			if a.win != nil {
-				a.win.Invalidate()
-			}
 		}},
 		mygo.Separator(),
 		updater.MenuItem(),

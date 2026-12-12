@@ -22,24 +22,24 @@ func TestShortcutRecorder(t *testing.T) {
 	if mods, key := a.shortcutKeys("toggle"); mods != ui.Cmd|ui.Shift || key != ui.KeyV {
 		t.Fatal("默认呼出键应为 Command/Ctrl+Shift+V")
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.settingsShortcuts(c, pal(c)) }, 560, 650)
+	tt := ui.NewTester(func() { a.settingsShortcuts(pal()) }, 560, 650)
 	if err := tt.Click("预览快捷键"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 	mods, key := a.shortcutKeys("preview")
-	if mods != ui.Cmd|ui.Shift || key != ui.KeyP || a.recording != "" {
+	if mods != ui.Cmd|ui.Shift || key != ui.KeyP || a.recording.Peek() != "" {
 		t.Fatal("自定义快捷键录制未生效")
 	}
 	if err := tt.Click("聚焦搜索快捷键"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
-	if a.shortcutError == "" || a.settings.Shortcuts["search"] != "" {
+	if a.shortcutError.Peek() == "" || a.settings.Shortcuts["search"] != "" {
 		t.Fatal("重复按键未被拦截")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.recording != "" {
+	if a.recording.Peek() != "" {
 		t.Fatal("Esc 未取消录制")
 	}
 	reopened, err := openTestStore(st.Dir())
@@ -66,23 +66,23 @@ func TestCustomPreviewShortcut(t *testing.T) {
 	for _, form := range []int{formBar, formPanel} {
 		a := NewApp()
 		a.settings = types.DefaultSettings()
-		a.form = form
+		a.form.Set(form)
 		records := []*types.Record{{ID: "preview", Kind: types.KindText, Text: "hello world"}}
 		initTestStore(t, a, records...)
 		tt := ui.NewTester(a.view, 1180, panelHeight)
 		tt.Type("hello")
 		tt.Key(0, ui.KeySpace)
 		tt.Type(" ")
-		if a.preview || a.query != "hello " {
-			t.Fatalf("形态 %d 的搜索空格被预览快捷键占用：%q", form, a.query)
+		if a.preview.Peek() || a.query.Peek() != "hello " {
+			t.Fatalf("形态 %d 的搜索空格被预览快捷键占用：%q", form, a.query.Peek())
 		}
 		if err := a.setShortcut("preview", "CmdOrCtrl+Shift+P"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Frame()
 		tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
-		if !a.preview || a.detail == nil || a.detail.ID != records[0].ID {
-			t.Fatalf("形态 %d 的自定义预览快捷键未生效：预览 %v，记录 %v，结果 %d，按键 %q，动作 %v", form, a.preview, a.detail, len(a.vis), a.shortcutAccel("preview"), a.acted)
+		if !a.preview.Peek() || a.detail.Peek() == nil || a.detail.Peek().ID != records[0].ID {
+			t.Fatalf("形态 %d 的自定义预览快捷键未生效：预览 %v，记录 %v，结果 %d，按键 %q", form, a.preview.Peek(), a.detail.Peek(), len(a.vis.Peek()), a.shortcutAccel("preview"))
 		}
 	}
 }
@@ -92,7 +92,7 @@ func TestSpacePreviewFromSearch(t *testing.T) {
 	for _, form := range []int{formBar, formPanel} {
 		a := NewApp()
 		a.settings = types.DefaultSettings()
-		a.form = form
+		a.form.Set(form)
 		records := []*types.Record{
 			{ID: "first", Kind: types.KindText, Text: "hello world"},
 			{ID: "second", Kind: types.KindText, Text: "second record"},
@@ -105,29 +105,31 @@ func TestSpacePreviewFromSearch(t *testing.T) {
 		}
 		tt.Key(0, next)
 		for range 2 {
-			tt.TypeKey(0, ui.KeySpace, " ")
-			if !a.preview || a.detail == nil || a.detail.ID != records[1].ID || a.query != "" {
-				t.Fatalf("形态 %d 的空格未预览当前记录：预览 %v，关键词 %q，选择 %d", form, a.preview, a.query, a.sel)
+			tt.Type(" ")
+			if !a.preview.Peek() || a.detail.Peek() == nil || a.detail.Peek().ID != records[1].ID || a.query.Peek() != "" {
+				t.Fatalf("形态 %d 的空格未预览当前记录：预览 %v，关键词 %q，选择 %d", form, a.preview.Peek(), a.query.Peek(), a.sel.Peek())
 			}
 			tt.Key(0, ui.KeyEscape)
 		}
-		tt.TypeKey(ui.Shift, ui.KeySpace, " ")
-		if a.preview || a.query != " " {
+		tt.HoldModifiers(ui.Shift)
+		tt.Type(" ")
+		tt.HoldModifiers(0)
+		if a.preview.Peek() || a.query.Peek() != " " {
 			t.Fatal("Shift+Space 不应触发无修饰键的预览快捷键")
 		}
 		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Type("hello")
-		tt.TypeKey(0, ui.KeySpace, " ")
-		if a.preview || a.query != "hello " {
-			t.Fatalf("形态 %d 的关键词空格触发了预览：%q", form, a.query)
+		tt.Type(" ")
+		if a.preview.Peek() || a.query.Peek() != "hello " {
+			t.Fatalf("形态 %d 的关键词空格触发了预览：%q", form, a.query.Peek())
 		}
 		if err := a.setShortcut("preview", "CmdOrCtrl+Shift+P"); err != nil {
 			t.Fatal(err)
 		}
 		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Key(0, ui.KeyBackspace)
-		tt.TypeKey(0, ui.KeySpace, " ")
-		if a.preview || a.query != " " {
+		tt.Type(" ")
+		if a.preview.Peek() || a.query.Peek() != " " {
 			t.Fatal("自定义预览键后空格仍触发预览")
 		}
 	}
@@ -137,7 +139,8 @@ func TestSpacePreviewFromSearch(t *testing.T) {
 func TestListShortcuts(t *testing.T) {
 	for _, form := range []int{formBar, formPanel} {
 		a := NewApp()
-		a.form, a.settings = form, types.DefaultSettings()
+		a.form.Set(form)
+		a.settings = types.DefaultSettings()
 		a.settings.CustomTabs = []types.Tab{
 			{ID: "work", Name: "工作"},
 			{ID: "smart", Name: "智能", Smart: true, Rules: []types.ListRule{{Field: types.RuleKind, Value: "text"}}},
@@ -162,17 +165,17 @@ func TestListShortcuts(t *testing.T) {
 			{ui.KeyBracketLeft, 0}, {ui.KeyBracketRight, 1}, {ui.KeyBracketRight, 2},
 			{ui.KeyBracketRight, 2}, {ui.KeyBracketLeft, 1}, {ui.KeyBracketLeft, 0},
 		} {
-			a.sel = 1
-			previous := a.tab
+			a.sel.Set(1)
+			previous := a.tab.Peek()
 			tt.Key(ui.Cmd, step.key)
-			if a.tab != step.tab || a.query != "needle" || previous != a.tab && a.sel != 0 {
-				t.Fatalf("形态 %d 切换列表失败：列表 %d，搜索 %q，选择 %d", form, a.tab, a.query, a.sel)
+			if a.tab.Peek() != step.tab || a.query.Peek() != "needle" || previous != a.tab.Peek() && a.sel.Peek() != 0 {
+				t.Fatalf("形态 %d 切换列表失败：列表 %d，搜索 %q，选择 %d", form, a.tab.Peek(), a.query.Peek(), a.sel.Peek())
 			}
 			want := 3
-			if a.tab == 1 {
+			if a.tab.Peek() == 1 {
 				want = 2
 			}
-			if len(a.vis) != want || !tt.Focused("搜索记录") {
+			if len(a.vis.Peek()) != want || !tt.Focused("搜索记录") {
 				t.Fatal("切换列表未更新筛选或丢失搜索焦点")
 			}
 		}
@@ -180,15 +183,15 @@ func TestListShortcuts(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Key(ui.Cmd, ui.KeyBracketRight)
-		if a.tab != 0 {
+		if a.tab.Peek() != 0 {
 			t.Fatal("自定义后仍响应默认切换键")
 		}
 		tt.Key(ui.Cmd|ui.Shift, ui.KeyN)
-		if a.tab != 1 {
+		if a.tab.Peek() != 1 {
 			t.Fatal("自定义列表切换键未生效")
 		}
 		a.setSetting(func(s *types.Settings) { s.CustomTabs = nil })
-		a.tab = 0
+		a.tab.Set(0)
 		tt.Frame()
 		for _, key := range []ui.Key{ui.KeyBracketLeft, ui.KeyN} {
 			mods := ui.Cmd
@@ -196,7 +199,7 @@ func TestListShortcuts(t *testing.T) {
 				mods |= ui.Shift
 			}
 			tt.Key(mods, key)
-			if a.tab != 0 {
+			if a.tab.Peek() != 0 {
 				t.Fatal("只有全部列表时切换到了无效列表")
 			}
 		}
@@ -207,7 +210,8 @@ func TestListShortcuts(t *testing.T) {
 func TestDeleteShortcut(t *testing.T) {
 	for _, form := range []int{formBar, formPanel} {
 		a := NewApp()
-		a.form, a.settings = form, types.DefaultSettings()
+		a.form.Set(form)
+		a.settings = types.DefaultSettings()
 		records := []*types.Record{
 			{ID: "first", Kind: types.KindText, Text: "first record"},
 			{ID: "second", Kind: types.KindText, Text: "needle record"},
@@ -218,12 +222,12 @@ func TestDeleteShortcut(t *testing.T) {
 		if mods, key := a.shortcutKeys("delete"); mods != 0 || key != ui.KeyBackspace {
 			t.Fatal("默认删除快捷键应为 Backspace")
 		}
-		recorder := ui.NewTester(func(c *ui.Context) { a.settingsShortcuts(c, pal(c)) }, 560, 700)
+		recorder := ui.NewTester(func() { a.settingsShortcuts(pal()) }, 560, 700)
 		if err := recorder.Click("删除这条记录快捷键"); err != nil {
 			t.Fatal(err)
 		}
 		recorder.Key(0, ui.KeyBackspace)
-		if a.recording != "" || a.st.Settings().Shortcuts["delete"] != "Backspace" {
+		if a.recording.Peek() != "" || a.st.Settings().Shortcuts["delete"] != "Backspace" {
 			t.Fatal("Backspace 删除快捷键未录制并保存")
 		}
 		tt := ui.NewTester(a.view, 1180, panelHeight)
@@ -233,18 +237,18 @@ func TestDeleteShortcut(t *testing.T) {
 		}
 		tt.Type("needle")
 		tt.Key(0, ui.KeyBackspace)
-		if a.query != "needl" || a.st.Count() != 3 {
+		if a.query.Peek() != "needl" || a.st.Count() != 3 {
 			t.Fatal("搜索框中的 Backspace 应只删除文字")
 		}
 		tt.Key(0, ui.KeyTab)
 		tt.Key(0, ui.KeyBackspace)
-		if _, ok := a.st.Get("second"); ok || a.st.Count() != 2 || a.query != "needl" {
+		if _, ok := a.st.Get("second"); ok || a.st.Count() != 2 || a.query.Peek() != "needl" {
 			t.Fatal("离开搜索框后未删除筛选记录或改变了搜索内容")
 		}
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Key(0, ui.KeyBackspace)
-		if a.query != "" || a.st.Count() != 2 {
+		if a.query.Peek() != "" || a.st.Count() != 2 {
 			t.Fatal("清空搜索文字时不应删除记录")
 		}
 		if err := a.setShortcut("delete", "F8"); err != nil {
@@ -263,12 +267,12 @@ func TestDeleteShortcut(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
-		tt.TypeKey(0, ui.KeySpace, " ")
-		if !a.preview {
+		tt.Type(" ")
+		if !a.preview.Peek() {
 			t.Fatal("未打开记录预览")
 		}
 		tt.Key(0, ui.KeyBackspace)
-		if a.preview || a.st.Count() != 0 {
+		if a.preview.Peek() || a.st.Count() != 0 {
 			t.Fatal("预览中的 Backspace 未删除记录并关闭预览")
 		}
 	}
@@ -278,7 +282,8 @@ func TestDeleteShortcut(t *testing.T) {
 func TestPreviewShortcutTarget(t *testing.T) {
 	for _, form := range []int{formPanel, formBar} {
 		a := NewApp()
-		a.form, a.settings = form, types.DefaultSettings()
+		a.form.Set(form)
+		a.settings = types.DefaultSettings()
 		a.settings.CustomTabs = []types.Tab{{ID: "work", Name: "工作"}}
 		file := types.FileRef{Name: "预览文件.txt", Path: filepath.Join(t.TempDir(), "预览文件.txt")}
 		records := []*types.Record{
@@ -287,25 +292,25 @@ func TestPreviewShortcutTarget(t *testing.T) {
 		}
 		initTestStore(t, a, records...)
 		tt := ui.NewTester(a.view, 1180, panelHeight)
-		tt.TypeKey(0, ui.KeySpace, " ")
+		tt.Type(" ")
 		if err := tt.Click("工作"); err != nil {
 			t.Fatal(err)
 		}
-		if !a.preview || !tt.HasText(file.Name) || len(a.vis) != 1 || a.vis[0].ID != "other" {
+		if !a.preview.Peek() || !tt.HasText(file.Name) || len(a.vis.Peek()) != 1 || a.vis.Peek()[0].ID != "other" {
 			t.Fatal("切换列表后应继续显示原文件的预览")
 		}
 		if err := tt.Click(locales.SearchClipboard()); err != nil {
 			t.Fatal(err)
 		}
 		tt.Key(0, ui.KeyEnter)
-		if a.hintFlash != locales.OriginalFileMissing() {
-			t.Errorf("形态 %d 的回车没有粘贴预览文件，提示为 %q", form, a.hintFlash)
+		if a.hintFlash.Peek() != locales.OriginalFileMissing() {
+			t.Errorf("形态 %d 的回车没有粘贴预览文件，提示为 %q", form, a.hintFlash.Peek())
 		}
 		if form == formPanel {
 			tt.Key(0, ui.KeyTab)
 		}
 		tt.Key(0, ui.KeyBackspace)
-		if a.preview || a.st.Count() != 1 || len(a.vis) != 1 || a.vis[0].ID != "other" {
+		if a.preview.Peek() || a.st.Count() != 1 || len(a.vis.Peek()) != 1 || a.vis.Peek()[0].ID != "other" {
 			t.Errorf("形态 %d 的退格没有只删除预览文件并关闭预览", form)
 		}
 	}
@@ -338,7 +343,10 @@ func TestPasteAsShortcut(t *testing.T) {
 	for _, form := range []int{formBar, formPanel} {
 		for _, theme := range []int{themeClassic, themeGlass} {
 			a := NewApp()
-			a.form, a.settings = form, types.DefaultSettings()
+			pending := 0
+			a.later = func(func()) { pending++ }
+			a.form.Set(form)
+			a.settings = types.DefaultSettings()
 			a.settings.Theme = theme
 			records := []*types.Record{
 				{ID: "first", Kind: types.KindText, Text: "needle first"},
@@ -351,20 +359,9 @@ func TestPasteAsShortcut(t *testing.T) {
 			if _, key := a.shortcutKeys("pastePlain"); key != ui.KeyUnknown {
 				t.Fatal("仍保留独立的纯文本快捷键")
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.applyTheme(c)
-				a.acted = false
-				a.vis = a.filtered()
-				a.clampSel()
-				a.keyboard(c)
-				if form == formBar {
-					a.barView(c, pal(c))
-				} else {
-					a.panelView(c, pal(c))
-				}
-			}, 1180, panelHeight)
+			tt := ui.NewTester(a.view, 1180, panelHeight)
 			tt.Type("needle")
-			a.sel = 1
+			a.sel.Set(1)
 			tt.Frame()
 			for _, preview := range []bool{false, true} {
 				if preview {
@@ -372,10 +369,10 @@ func TestPasteAsShortcut(t *testing.T) {
 					tt.Frame()
 				}
 				tt.Key(ui.Shift, ui.KeyEnter)
-				if len(a.pending) != 1 || a.sel != 1 || a.query != "needle" || a.preview != preview {
-					t.Fatalf("形态 %d 主题 %d 预览 %v 的快捷键未打开唯一菜单或改变记录状态：%d %d %q", form, theme, preview, len(a.pending), a.sel, a.query)
+				if pending != 1 || a.sel.Peek() != 1 || a.query.Peek() != "needle" || a.preview.Peek() != preview {
+					t.Fatalf("形态 %d 主题 %d 预览 %v 的快捷键未打开唯一菜单或改变记录状态：%d %d %q", form, theme, preview, pending, a.sel.Peek(), a.query.Peek())
 				}
-				a.pending = nil
+				pending = 0
 			}
 			a.closePreview()
 			tt.Frame()
@@ -383,20 +380,20 @@ func TestPasteAsShortcut(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Key(ui.Shift, ui.KeyEnter)
-			if len(a.pending) != 0 {
+			if pending != 0 {
 				t.Fatal("修改快捷键后仍响应旧按键")
 			}
 			tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
-			if len(a.pending) != 1 || a.st.Settings().Shortcuts["pasteAs"] != "CmdOrCtrl+Shift+P" {
+			if pending != 1 || a.st.Settings().Shortcuts["pasteAs"] != "CmdOrCtrl+Shift+P" {
 				t.Fatal("自定义粘贴为快捷键未生效或未保存")
 			}
-			a.pending = nil
+			pending = 0
 			tt.Type(" missing")
 			tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
-			if len(a.pending) != 0 {
+			if pending != 0 {
 				t.Fatal("无匹配记录时不应打开菜单")
 			}
-			recorder := ui.NewTester(func(c *ui.Context) { a.settingsShortcuts(c, pal(c)) }, 560, 700)
+			recorder := ui.NewTester(func() { a.settingsShortcuts(pal()) }, 560, 700)
 			if !recorder.HasText("粘贴为") || recorder.HasText("粘贴为纯文本") {
 				t.Fatal("设置页仍显示旧的纯文本快捷键")
 			}

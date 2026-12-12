@@ -145,7 +145,7 @@ func TestUpdateMirrorSettings(t *testing.T) {
 			t.Cleanup(func() { st.Close() })
 			a := NewApp()
 			a.st, a.settings = st, st.Settings()
-			tt := ui.NewTester(func(c *ui.Context) { a.settingsUpdates(c, pal(c)) }, 560, 350)
+			tt := ui.NewTester(func() { a.settingsUpdates(pal()) }, 560, 350)
 			tt.SetLocale(tag)
 			messages := locales.In(tag)
 			if err := tt.Click(messages.UpdateMirrorAddress()); err != nil {
@@ -161,7 +161,7 @@ func TestUpdateMirrorSettings(t *testing.T) {
 			if err := tt.Click(messages.Save()); err != nil {
 				t.Fatal(err)
 			}
-			if st.Settings().UpdateMirror != "https://mirror.example/proxy" || a.updateMirrorInput != st.Settings().UpdateMirror {
+			if st.Settings().UpdateMirror != "https://mirror.example/proxy" || a.updateMirrorInput.Peek() != st.Settings().UpdateMirror {
 				t.Fatal("镜像地址未归一化并保存")
 			}
 			reopened, err := openTestStore(st.Dir())
@@ -178,7 +178,7 @@ func TestUpdateMirrorSettings(t *testing.T) {
 			tt.Key(ui.Cmd, ui.KeyA)
 			tt.Key(0, ui.KeyBackspace)
 			tt.Key(0, ui.KeyEnter)
-			if st.Settings().UpdateMirror != "" || a.updateMirrorInput != "" {
+			if st.Settings().UpdateMirror != "" || a.updateMirrorInput.Peek() != "" {
 				t.Fatal("镜像地址未清空")
 			}
 		})

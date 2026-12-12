@@ -19,7 +19,7 @@ func TestLanguageFollowsSystem(t *testing.T) {
 		t.Run(fmt.Sprintf("theme-%d", theme), func(t *testing.T) {
 			a := NewApp()
 			a.settings.Theme = theme
-			tt := ui.NewTester(func(c *ui.Context) { a.settingsLanguage(c, pal(c)) }, 400, 70)
+			tt := ui.NewTester(func() { a.settingsLanguage(pal()) }, 400, 70)
 			for range 2 {
 				if !tt.HasText("跟随系统") || tt.HasText("简体中文") {
 					t.Fatal("跟随系统被显示为最终解析的简体中文")
@@ -37,7 +37,7 @@ func TestLocalizedViews(t *testing.T) {
 			t.Setenv("MYGO_LOCALE", "zh-Hans")
 			a := NewApp()
 			a.settings = types.DefaultSettings()
-			a.form = form
+			a.form.Set(form)
 			a.settings.CustomTabs = []types.Tab{{ID: "user", Name: "我的工作"}}
 			records := []*types.Record{{ID: "one", Kind: types.KindText, Text: "用户复制的内容"}}
 			initTestStore(t, a, records...)
@@ -45,7 +45,7 @@ func TestLocalizedViews(t *testing.T) {
 			if form == formBar {
 				w, h = 1180, barHeight
 			}
-			tt := ui.NewTester(a.view, w, h)
+			tt := ui.NewTester(a.view, float32(w), float32(h))
 			for _, tag := range []string{"en", "zh-Hans"} {
 				t.Setenv("MYGO_LOCALE", tag)
 				tt.SetLocale(tag)
@@ -74,19 +74,20 @@ func TestLocalizedEditorAndShortcuts(t *testing.T) {
 	t.Setenv("MYGO_LOCALE", "zh-Hans")
 	a := NewApp()
 	a.settings = types.DefaultSettings()
-	a.form = formPanel
+	a.form.Set(formPanel)
 	initTestStore(t, a)
 	a.newTab(true)
-	a.prompt.value = "我的智能列表"
+	a.prompt.Peek().value = "我的智能列表"
 	tt := ui.NewTester(a.view, panelWidth, panelHeight)
-	shortcuts := ui.NewTester(func(c *ui.Context) { a.settingsShortcuts(c, pal(c)) }, 560, 650)
+	shortcuts := ui.NewTester(func() { a.settingsShortcuts(pal()) }, 560, 650)
 	for _, tag := range []string{"en", "zh-Hans"} {
 		t.Setenv("MYGO_LOCALE", tag)
 		tt.SetLocale(tag)
 		tt.Frame()
+		shortcuts.SetLocale(tag)
 		shortcuts.Frame()
 		messages := locales.In(tag)
-		if !tt.HasText(messages.NewSmartList()) || !tt.HasText(messages.MatchAny()) || a.prompt.value != "我的智能列表" {
+		if !tt.HasText(messages.NewSmartList()) || !tt.HasText(messages.MatchAny()) || a.prompt.Peek().value != "我的智能列表" {
 			t.Fatalf("编辑表单未切换为 %s 或丢失了输入", tag)
 		}
 		if _, ok := shortcuts.Find(messages.ShortcutLabel(messages.Preview())); !ok {

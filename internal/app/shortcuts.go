@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
@@ -49,11 +50,6 @@ func (a *App) shortcutAccel(id string) string {
 // shortcutKeys 解析操作快捷键供面板与右键菜单使用
 func (a *App) shortcutKeys(id string) (ui.Modifiers, ui.Key) {
 	return parseShortcut(a.shortcutAccel(id))
-}
-
-// shortcutPressed 检查当前帧是否按下指定操作的快捷键
-func (a *App) shortcutPressed(c *ui.Context, id string) bool {
-	return c.Shortcut(a.shortcutKeys(id))
 }
 
 // parseShortcut 将录制的快捷键与默认按键转换为界面按键
@@ -103,7 +99,7 @@ func (a *App) setShortcut(id, acc string) error {
 			return fmt.Errorf("%s", locales.ShortcutConflict(action.title()))
 		}
 	}
-	a.shortcutError = ""
+	a.shortcutError.Set("")
 	a.setSetting(func(s *types.Settings) {
 		if id == "toggle" {
 			s.Hotkey = acc
@@ -115,88 +111,85 @@ func (a *App) setShortcut(id, acc string) error {
 		}
 		s.Shortcuts[id] = acc
 	})
-	if a.shortcutError != "" {
-		return fmt.Errorf("%s", a.shortcutError)
+	if a.shortcutError.Peek() != "" {
+		return fmt.Errorf("%s", a.shortcutError.Peek())
 	}
 	return nil
 }
 
 // settingsShortcuts 显示快捷键录制、冲突提示与恢复默认入口
-func (a *App) settingsShortcuts(c *ui.Context, p palette) {
-	ui.Column(c).Gap(8).Children(func() {
-		a.card(c, p).Children(func() {
+func (a *App) settingsShortcuts(p palette) {
+	ui.Column().Style(style.Gap(8)).Children(func() {
+		a.card(p).Children(func() {
 			for i, action := range shortcutActions {
 				if i > 0 {
-					ui.Divider(c)
+					ui.Divider()
 				}
 				desc := ""
 				if action.id == "toggle" {
 					desc = locales.ShortcutScopeHint()
 				}
-				settingRow(c, p, action.title(), desc, func() {
-					a.shortcutRecorder(c, p, action.id, action.title())
+				settingRow(p, action.title(), desc, func() {
+					a.shortcutRecorder(p, action.id, action.title())
 				})
 			}
-			if a.shortcutError != "" {
-				ui.Text(c, a.shortcutError).FontSize(11).TextColor(p.danger)
-			}
-			ui.Text(c, locales.ShortcutRecorderHint()).FontSize(11).TextColor(p.muted)
-			if a.themeButton(c, locales.RestoreShortcuts()).Clicked() {
-				a.recording, a.shortcutError = "", ""
+			ui.Show(func() bool { return a.shortcutError.Get() != "" }, func() {
+				ui.Text(a.shortcutError).Style(style.FontSize(11), style.TextColor(p.danger))
+			})
+			ui.Text(locales.ShortcutRecorderHint()).Style(style.FontSize(11), style.TextColor(p.muted))
+			a.themeButton(locales.RestoreShortcuts()).OnClick(func() {
+				a.recording.Set("")
+				a.shortcutError.Set("")
 				a.setSetting(func(s *types.Settings) {
 					s.Hotkey, s.Shortcuts = types.DefaultHotkey, nil
 				})
-			}
+			})
 		})
 	})
 }
 
 // shortcutRecorder 录制指定操作的按键并显示校验结果
-func (a *App) shortcutRecorder(c *ui.Context, p palette, id, title string) {
-	recording := a.recording == id
-	rec := ui.Box(c).Key(id).Height(28).MinWidth(110).Padding(0, 11).Radius(7).Center()
-	rec.Label(locales.ShortcutLabel(title)).Focusable().Cursor(ui.CursorPointer).Border(1, p.border).Background(p.surface)
-	a.themeControl(c, rec)
-	if recording {
-		rec.Border(1, c.Theme().Focus).Background(p.accentSoft).AutoFocus()
-	} else if rec.Hovered() {
-		rec.Background(p.hover)
-	}
+func (a *App) shortcutRecorder(p palette, id, title string) {
+	recording := func() bool { return a.recording.Get() == id }
+	rec := ui.Box().Key(id).Style(style.Height(28), style.MinWidth(110), style.Padding(0, 11), style.Radius(7), style.Align(style.Center), style.Justify(style.Center))
+	rec.Label(locales.ShortcutLabel(title)).Focusable().Style(style.Cursor(style.CursorPointer), style.BorderWidth(1), style.BorderColor(p.border), style.Background(p.surface), style.Hover(style.Background(p.hover)))
+	a.themeControl(rec)
+	rec.Style(style.When(recording, style.BorderColor(style.Palette.Focus), style.Background(p.accentSoft)))
 	rec.Children(func() {
-		txt := prettyHotkey(a.shortcutAccel(id))
-		if recording {
-			txt = locales.RecordShortcut()
-		}
-		ui.Text(c, txt).FontSize(11.5).TextColor(p.text)
+		ui.Text(func() string {
+			if recording() {
+				return locales.RecordShortcut()
+			}
+			a.preferences.Get()
+			return prettyHotkey(a.shortcutAccel(id))
+		}).Style(style.FontSize(11.5), style.TextColor(p.text))
 	})
-	if rec.Clicked() {
-		a.shortcutError = ""
-		if recording {
-			a.recording = ""
+	rec.OnClick(func() {
+		a.shortcutError.Set("")
+		if a.recording.Peek() == id {
+			a.recording.Set("")
 		} else {
-			a.recording = id
+			a.recording.Set(id)
 			rec.Focus()
 		}
-	}
-	if a.recording == id {
-		rec.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind != ui.InputKeyDown {
-				return false
-			}
-			if ev.Key == ui.KeyEscape {
-				a.recording = ""
-				return true
-			}
-			if acc, ok := accelFrom(ev.Mods, ev.Key, ev.PhysicalKey); ok {
-				if err := a.setShortcut(id, acc); err != nil {
-					a.shortcutError = err.Error()
-				} else {
-					a.recording = ""
-				}
-			}
+	})
+	rec.OnKey(func(ev ui.KeyEvent) bool {
+		if a.recording.Peek() != id {
+			return false
+		}
+		if ev.Key == ui.KeyEscape {
+			a.recording.Set("")
 			return true
-		})
-	}
+		}
+		if acc, ok := accelFrom(ev.Mods, ev.Key, ev.Physical); ok {
+			if err := a.setShortcut(id, acc); err != nil {
+				a.shortcutError.Set(err.Error())
+			} else {
+				a.recording.Set("")
+			}
+		}
+		return true
+	})
 }
 
 // accelFrom 将键盘事件转换为快捷键字符串

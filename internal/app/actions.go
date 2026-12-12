@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/permissionflow"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -17,87 +18,84 @@ import (
 	"gopaste/internal/types"
 )
 
-// keyboard 处理记录导航、列表切换、删除、快速粘贴与自定义操作快捷键
-func (a *App) keyboard(c *ui.Context) {
-	if a.recording != "" || a.prompt != nil || a.hintOpen || a.choosingPasteFolder {
-		return
-	}
-	if !a.search.Focused(c) && a.shortcutPressed(c, "delete") && a.once() {
-		if rec := a.selected(); rec != nil {
-			a.remove(rec)
+// keyboard 按当前快捷键配置注册窗口操作，输入框优先处理编辑按键
+func (a *App) keyboard() {
+	c := ui.Current()
+	ui.DynamicOn(a.preferences.Get, func(_ int) {
+		bind := func(mods ui.Modifiers, key ui.Key, run func()) {
+			ui.Shortcut(mods, key, func() {
+				if a.recording.Peek() == "" && a.prompt.Peek() == nil && !a.hintOpen.Peek() && !a.choosingPasteFolder.Peek() {
+					run()
+				}
+			})
 		}
-		return
-	}
-	if a.preview {
-		if c.Shortcut(0, ui.KeyEscape) && a.once() {
-			a.closePreview()
+		action := func(id string, run func()) {
+			mods, key := a.shortcutKeys(id)
+			bind(mods, key, run)
 		}
-		if a.shortcutPressed(c, "pasteAs") && a.once() {
-			a.openPasteAs(c)
-		} else if a.shortcutPressed(c, "paste") && a.once() {
-			a.pasteSelected(false)
+		bind(0, ui.KeyEscape, a.escape)
+		action("delete", func() {
+			if !a.search.Focused() || a.query.Peek() == "" {
+				if r := a.selected(); r != nil {
+					a.remove(r)
+				}
+			}
+		})
+		action("pasteAs", a.openPasteAs)
+		action("paste", func() { a.pasteSelected(false) })
+		for i, key := range quickPasteKeys {
+			bind(ui.Cmd, key, func() { a.quickPaste(i) })
 		}
-		return
-	}
-	if a.quickPaste(c) {
-		return
-	}
-	if c.Shortcut(0, ui.KeyEscape) && a.once() {
-		a.escape()
-	}
-	if a.shortcutPressed(c, "previousList") && a.once() {
-		a.moveTab(-1)
-	}
-	if a.shortcutPressed(c, "nextList") && a.once() {
-		a.moveTab(1)
-	}
-	previous, next := ui.KeyUp, ui.KeyDown
-	if a.form == formBar {
-		previous, next = ui.KeyLeft, ui.KeyRight
-	}
-	width, height := c.Size()
-	if c.Shortcut(0, next) && a.once() {
-		a.moveSel(1, width, height)
-	}
-	if c.Shortcut(0, previous) && a.once() {
-		a.moveSel(-1, width, height)
-	}
-	if (a.shortcutPressed(c, "search") || a.settings.Shortcuts["search"] == "" && c.Shortcut(ui.Cmd, ui.KeyK)) && a.once() {
-		a.search.Focus()
-	}
-	if a.shortcutPressed(c, "settings") && a.once() {
-		a.openSettings()
-	}
-	if a.settings.Shortcuts["preview"] == "" && c.Shortcut(ui.Cmd, ui.KeyY) && a.once() {
-		a.openPreview()
-	}
-	if a.shortcutPressed(c, "pasteAs") && a.once() {
-		a.openPasteAs(c)
-	} else if a.shortcutPressed(c, "paste") && a.once() {
-		a.pasteSelected(false)
-	}
-	previewMods, _ := a.shortcutKeys("preview")
-	if (!a.search.Focused(c) || previewMods != 0) && a.shortcutPressed(c, "preview") && a.once() {
-		a.openPreview()
-	}
+		ui.Show(func() bool { return !a.preview.Get() }, func() {
+			action("previousList", func() { a.moveTab(-1) })
+			action("nextList", func() { a.moveTab(1) })
+			ui.DynamicOn(a.form.Get, func(form int) {
+				previous, next := ui.KeyUp, ui.KeyDown
+				if form == formBar {
+					previous, next = ui.KeyLeft, ui.KeyRight
+				}
+				for key, delta := range map[ui.Key]int{previous: -1, next: 1} {
+					bind(0, key, func() {
+						size := c.Size().Get()
+						a.moveSel(delta, size.Width, size.Height)
+					})
+				}
+			})
+			focus := func() { a.search.Focus() }
+			action("search", focus)
+			action("settings", a.openSettings)
+			if a.settings.Shortcuts["search"] == "" {
+				bind(ui.Cmd, ui.KeyK, focus)
+			}
+			if a.settings.Shortcuts["preview"] == "" {
+				bind(ui.Cmd, ui.KeyY, a.openPreview)
+			}
+			action("preview", func() {
+				if mods, _ := a.shortcutKeys("preview"); !a.search.Focused() || mods != 0 {
+					a.openPreview()
+				}
+			})
+		})
+	})
 }
 
+// escape 按预览、搜索、列表、面板的顺序退出当前状态
 func (a *App) escape() {
-	if a.preview {
+	if a.preview.Peek() {
 		a.closePreview()
 		return
 	}
-	if a.query != "" {
-		a.query = ""
-		a.vis = a.filtered()
-		a.sel = 0
+	if a.query.Peek() != "" {
+		a.query.Set("")
+		a.filtered()
+		a.sel.Set(0)
 		a.search.Focus()
 		return
 	}
-	if a.tab != 0 {
-		a.tab = 0
-		a.vis = a.filtered()
-		a.sel = 0
+	if a.tab.Peek() != 0 {
+		a.tab.Set(0)
+		a.filtered()
+		a.sel.Set(0)
 		return
 	}
 	a.hide()
@@ -105,20 +103,22 @@ func (a *App) escape() {
 
 // moveSel 按当前窗口与卡片尺寸移动选择并滚动至选中记录
 func (a *App) moveSel(d int, width, height float32) {
-	if len(a.vis) == 0 {
+	if len(a.vis.Peek()) == 0 {
 		return
 	}
-	i := clampInt(a.sel+d, 0, len(a.vis)-1)
-	if i == a.sel {
+	i := clampInt(a.sel.Peek()+d, 0, len(a.vis.Peek())-1)
+	if i == a.sel.Peek() {
 		return
 	}
-	a.sel = i
-	if a.form == formPanel && a.settings.Theme == themeGlass {
-		a.list.ScrollTo(i, ui.Center)
-	} else {
-		a.list.ScrollIntoView(i)
+	a.sel.Set(i)
+	if a.form.Peek() == formPanel && a.list != nil {
+		if a.settings.Theme == themeGlass {
+			a.list.ScrollTo(i, s.Center)
+		} else {
+			a.list.ScrollTo(i, 0)
+		}
 	}
-	if a.form == formBar {
+	if a.form.Peek() == formBar {
 		cardWidth, _ := a.barCardSize(height)
 		step := cardWidth + cardGap
 		viewW := width - 36
@@ -126,10 +126,10 @@ func (a *App) moveSel(d int, width, height float32) {
 		if target < 0 {
 			target = 0
 		}
-		if a.strip.MaxX > 0 && target > a.strip.MaxX {
-			target = a.strip.MaxX
+		if a.strip.MaxX() > 0 && target > a.strip.MaxX() {
+			target = a.strip.MaxX()
 		}
-		a.strip.X = target
+		a.scrollStrip(target)
 	}
 }
 
@@ -173,7 +173,7 @@ func (a *App) pasteData(recordID string, data transfer.Data) {
 		return
 	}
 	if a.settings.ResetPanelAfterPaste {
-		a.query = ""
+		a.query.Set("")
 	}
 	if a.settings.MoveToFrontOnPaste {
 		if err := a.st.MoveToFront(recordID); err != nil {
@@ -187,13 +187,10 @@ func (a *App) remove(rec *types.Record) {
 		return
 	}
 	a.st.Delete(rec.ID)
-	if a.detail != nil && a.detail.ID == rec.ID {
+	if detail := a.detail.Peek(); detail != nil && detail.ID == rec.ID {
 		a.closePreview()
 	}
 	a.reload()
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 // exportImage 将图片记录保存到用户选择的文件并返回导出路径
@@ -229,23 +226,17 @@ func (a *App) openPreview() {
 	if rec == nil {
 		return
 	}
-	a.detail = rec
-	a.preview = true
+	a.detail.Set(rec)
+	a.preview.Set(true)
 	a.place(false)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 // closePreview 关闭预览并释放当前图片与动图播放器
 func (a *App) closePreview() {
-	a.preview = false
-	a.detail = nil
+	a.preview.Set(false)
+	a.detail.Set(nil)
 	a.releasePreview()
 	a.place(false)
-	if a.win != nil {
-		a.win.Invalidate()
-	}
 }
 
 // requestAccess 打开辅助功能授权引导并在授权后刷新面板和设置
@@ -263,15 +254,10 @@ func (a *App) requestAccess() {
 			return
 		}
 		mygo.RunOnMain(func() {
-			if a.hintFlash == locales.CopiedNeedAccess() {
+			if a.hintFlash.Peek() == locales.CopiedNeedAccess() {
 				a.toast("")
 			}
-			if a.win != nil {
-				a.win.Invalidate()
-			}
-			if a.setWin != nil {
-				a.setWin.Invalidate()
-			}
+			a.preferences.Set(a.preferences.Peek() + 1)
 		})
 	}()
 }

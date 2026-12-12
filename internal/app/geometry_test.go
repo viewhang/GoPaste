@@ -31,7 +31,9 @@ func TestPointerPanelAvoidsCursor(t *testing.T) {
 		{name: "上方屏幕", point: mygo.Point{X: -720, Y: -462}, area: mygo.Rectangle{X: -1440, Y: -900, Width: 1440, Height: 876}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := &App{form: formPanel, settings: tc.settings}
+			a := NewApp()
+			a.form.Set(formPanel)
+			a.settings = tc.settings
 			bounds := a.windowBounds(tc.point, tc.area, nil)
 			if tc.point.X > bounds.X-18 && tc.point.X < bounds.X+bounds.Width+18 &&
 				tc.point.Y > bounds.Y-18 && tc.point.Y < bounds.Y+bounds.Height+18 {
@@ -69,7 +71,10 @@ func TestWindowBounds(t *testing.T) {
 		{name: "面板限制最大尺寸", form: formPanel, settings: types.Settings{PanelWidth: 2000, PanelHeight: 1200}, want: mygo.Rectangle{X: -1430, Y: 34, Width: 1372, Height: 856}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := &App{form: tc.form, preview: tc.preview, settings: tc.settings}
+			a := NewApp()
+			a.form.Set(tc.form)
+			a.preview.Set(tc.preview)
+			a.settings = tc.settings
 			if got := a.windowBounds(pt, area, nil); got != tc.want {
 				t.Fatalf("窗口位置与尺寸：得到 %+v，期望 %+v", got, tc.want)
 			}
@@ -93,14 +98,15 @@ func TestPreviewKeepsWindowBounds(t *testing.T) {
 		{"贴底长条", formBar, mygo.Rectangle{X: -1440, Y: 662, Width: 1440, Height: 238}, mygo.Rectangle{X: -1440, Y: 356, Width: 1440, Height: 544}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := &App{form: tc.form}
+			a := NewApp()
+			a.form.Set(tc.form)
 			for _, pt := range []mygo.Point{{X: -1200, Y: 50}, {X: -40, Y: 850}, {X: 1600, Y: 600}} {
-				a.preview = true
+				a.preview.Set(true)
 				expanded := a.windowBounds(pt, area, &tc.current)
 				if expanded != tc.expand {
 					t.Fatalf("移动鼠标后打开预览改变了位置：得到 %+v，期望 %+v", expanded, tc.expand)
 				}
-				a.preview = false
+				a.preview.Set(false)
 				if got := a.windowBounds(pt, area, &expanded); got != tc.current {
 					t.Fatalf("关闭预览未恢复原边界：得到 %+v，期望 %+v", got, tc.current)
 				}
@@ -112,16 +118,16 @@ func TestPreviewKeepsWindowBounds(t *testing.T) {
 // TestBarResizeLayout 验证贴边卡片随高度等比变宽且状态栏保持在底部
 func TestBarResizeLayout(t *testing.T) {
 	a := NewApp()
-	a.vis = []*types.Record{
+	records := []*types.Record{
 		{ID: "first", Kind: types.KindText, Text: "resize-check"},
 		{ID: "second", Kind: types.KindText, Text: "resize-next"},
 	}
-	initTestStore(t, a, a.vis...)
-	tt := ui.NewTester(func(c *ui.Context) { a.barView(c, pal(c)) }, 1180, barHeight)
+	initTestStore(t, a, records...)
+	tt := ui.NewTester(func() { a.barView(pal()) }, 1180, barHeight)
 	for _, height := range []int{barHeight, 400, barHeight, barHeight + barPreview} {
-		a.preview = height == barHeight+barPreview
-		a.detail = &types.Record{Kind: types.KindText, Text: "preview-detail"}
-		tt.SetSize(1180, height)
+		a.preview.Set(height == barHeight+barPreview)
+		a.detail.Set(&types.Record{Kind: types.KindText, Text: "preview-detail"})
+		tt.Resize(1180, float32(height))
 		tt.Frame()
 		r, ok := tt.Find("2 条")
 		if !ok || r.Y < float32(height-30) || r.Y+r.H > float32(height) {
@@ -130,7 +136,7 @@ func TestBarResizeLayout(t *testing.T) {
 		first, ok := tt.Find("resize-check")
 		next, nextOK := tt.Find("resize-next")
 		cardHeight := height - barHeight + cardH
-		if a.preview {
+		if a.preview.Peek() {
 			cardHeight -= barPreview
 		}
 		wantWidth := float32(cardHeight) * cardW / cardH
@@ -145,7 +151,8 @@ func TestPasteAsAnchor(t *testing.T) {
 	for _, form := range []int{formBar, formPanel} {
 		for _, theme := range []int{themeClassic, themeGlass} {
 			a := NewApp()
-			a.form, a.settings = form, types.DefaultSettings()
+			a.form.Set(form)
+			a.settings = types.DefaultSettings()
 			a.settings.Theme = theme
 			var records []*types.Record
 			for i := range 20 {
@@ -153,18 +160,17 @@ func TestPasteAsAnchor(t *testing.T) {
 				records = append(records, &types.Record{ID: text, Kind: types.KindText, Text: text})
 			}
 			initTestStore(t, a, records...)
-			var ctx *ui.Context
-			tt := ui.NewTester(func(c *ui.Context) { ctx = c; a.view(c) }, 1180, panelHeight)
-			previous := a.pasteAnchor.Bounds(ctx)
+			tt := ui.NewTester(a.view, 1180, panelHeight)
+			previous := a.pasteAnchor.Bounds()
 			next := ui.KeyDown
 			if form == formBar {
 				next = ui.KeyRight
 			}
 			for i := 1; i <= 17; i++ {
 				tt.Key(0, next)
-				anchor := a.pasteAnchor.Bounds(ctx)
+				anchor := a.pasteAnchor.Bounds()
 				text, ok := tt.Find(a.selected().Text)
-				if a.sel != i || !ok || anchor.W <= 0 || anchor.H <= 0 ||
+				if a.sel.Peek() != i || !ok || anchor.W <= 0 || anchor.H <= 0 ||
 					text.X < anchor.X || text.Y < anchor.Y || text.X+text.W > anchor.X+anchor.W+1 || text.Y+text.H > anchor.Y+anchor.H+1 {
 					t.Fatalf("形态 %d 主题 %d 第 %d 项锚点未跟随记录：锚点 %+v，文本 %+v", form, theme, i, anchor, text)
 				}
@@ -175,21 +181,21 @@ func TestPasteAsAnchor(t *testing.T) {
 					t.Fatalf("滚动后菜单锚点未使用可见记录的位置：%+v", anchor)
 				}
 			}
-			tt.SetSize(1280, panelHeight+40)
-			anchor := a.pasteAnchor.Bounds(ctx)
+			tt.Resize(1280, panelHeight+40)
+			anchor := a.pasteAnchor.Bounds()
 			text, ok := tt.Find(a.selected().Text)
 			if !ok || text.X < anchor.X || text.Y < anchor.Y || text.X > anchor.X+anchor.W || text.Y > anchor.Y+anchor.H {
 				t.Fatalf("窗口缩放后锚点未跟随选中记录：%+v，%+v", anchor, text)
 			}
 			a.openPreview()
 			tt.Frame()
-			preview := a.pasteAnchor.Bounds(ctx)
+			preview := a.pasteAnchor.Bounds()
 			if preview == anchor || preview.W <= 0 || preview.H <= 0 || form == formBar && preview.H != barPreview {
 				t.Fatalf("预览菜单仍使用卡片位置：%+v", preview)
 			}
 			a.closePreview()
 			tt.Frame()
-			if a.pasteAnchor.Bounds(ctx) == preview {
+			if a.pasteAnchor.Bounds() == preview {
 				t.Fatal("关闭预览后未恢复记录的菜单锚点")
 			}
 		}

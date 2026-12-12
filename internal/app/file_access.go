@@ -45,7 +45,7 @@ func (a *App) pasteError(rec *types.Record, err error, retry func()) {
 				folder = filepath.Dir(folder)
 			}
 			a.fileAuthorization = &fileAuthorization{path: folder, retry: retry}
-			a.hintOpen = true
+			a.hintOpen.Set(true)
 			return
 		}
 	}
@@ -54,7 +54,7 @@ func (a *App) pasteError(rec *types.Record, err error, retry func()) {
 // authorizePasteFolder 打开定位原文件所在文件夹的系统选择器并在授权后继续粘贴
 func (a *App) authorizePasteFolder() {
 	request := a.fileAuthorization
-	a.choosingPasteFolder = true
+	a.choosingPasteFolder.Set(true)
 	go func() {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent: a.win, Title: locales.AuthorizeFolder(), DefaultPath: request.path,
@@ -62,7 +62,7 @@ func (a *App) authorizePasteFolder() {
 			Directory: true, ShowHiddenFiles: true,
 		})
 		a.win.Update(func() {
-			a.choosingPasteFolder = false
+			a.choosingPasteFolder.Set(false)
 			a.win.Focus()
 			a.finishFileAuthorization(request, paths, err)
 		})
@@ -90,7 +90,7 @@ func (a *App) finishFileAuthorization(request *fileAuthorization, paths []string
 	if err != nil {
 		a.toast(err.Error())
 		a.fileAuthorization = request
-		a.hintOpen = true
+		a.hintOpen.Set(true)
 		return
 	}
 	a.toast("")

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
@@ -24,24 +25,25 @@ func TestThemedControls(t *testing.T) {
 			t.Run(fmt.Sprintf("theme-%d-dark-%v", theme, dark), func(t *testing.T) {
 				a := NewApp()
 				a.settings.Theme = theme
-				text, choice := "", "甲"
-				number, segment, clicks, disabled := float64(2), 0, 0, false
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.applyTheme(c)
-					c.Root().Background(c.Theme().Background)
-					ui.Column(c).Padding(12).Gap(8).Children(func() {
-						ui.Row(c).Gap(8).Children(func() {
-							if a.themeButton(c, "执行操作").Clicked() {
+				text, choice := ui.NewSignal(""), ui.NewSignal("甲")
+				number, segment, clicks, disabled := ui.NewSignal(float64(2)), ui.NewSignal(0), 0, false
+				tt := ui.NewTester(func() {
+					c := ui.Current()
+					a.applyTheme()
+					c.Root().Style(s.Background(s.Palette.Background))
+					ui.Column().Style(s.Padding(12), s.Gap(8)).Children(func() {
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							a.themeButton("执行操作").OnClick(func() {
 								clicks++
-							}
-							if a.themePrimaryButton(c, "不可用操作").Disabled(true).Clicked() {
+							})
+							a.themePrimaryButton("不可用操作").Disabled(true).OnClick(func() {
 								disabled = true
-							}
+							})
 						})
-						a.themeTextInput(c, &text).Label("输入框")
-						a.themeNumberInput(c, &number, 1, 4, 1).AlignSelf(ui.Start).Label("数量")
-						a.themeSegmented(c, &segment, "第一项", "第二项")
-						a.themeSelect(c, &choice, []string{"甲", "乙"}).Label("选择框")
+						a.themeTextInput(text).Label("输入框")
+						a.themeNumberInput(number, 1, 4, 1, "数量").Style(s.AlignSelf(s.Start))
+						a.themeSegmented(segment, "第一项", "第二项")
+						a.themeSelect(choice, []string{"甲", "乙"}).Label("选择框")
 					})
 				}, 360, 320)
 				tt.SetDark(dark)
@@ -60,7 +62,7 @@ func TestThemedControls(t *testing.T) {
 				}
 				click("输入框")
 				tt.Type("测试输入")
-				if text != "测试输入" {
+				if text.Peek() != "测试输入" {
 					t.Fatal("输入框未保留编辑内容")
 				}
 				click("数量")
@@ -68,27 +70,27 @@ func TestThemedControls(t *testing.T) {
 				tt.Type("3")
 				tt.Key(0, ui.KeyUp)
 				tt.Key(0, ui.KeyUp)
-				if number != 4 {
-					t.Fatalf("数字编辑或步进范围不正确：%v", number)
+				if number.Peek() != 4 {
+					t.Fatalf("数字编辑或步进范围不正确：%v", number.Peek())
 				}
 				click("Decrease")
 				click("Increase")
 				click("Increase")
-				if number != 4 {
-					t.Fatalf("上下步进按钮或边界禁用不正确：%v", number)
+				if number.Peek() != 4 {
+					t.Fatalf("上下步进按钮或边界禁用不正确：%v", number.Peek())
 				}
 				click("第二项")
-				if segment != 1 {
+				if segment.Peek() != 1 {
 					t.Fatal("分段点击未切换选项")
 				}
 				tt.Key(0, ui.KeyLeft)
-				if segment != 0 {
+				if segment.Peek() != 0 {
 					t.Fatal("分段方向键未切换选项")
 				}
 				click("选择框")
 				tt.Key(0, ui.KeyDown)
 				tt.Key(0, ui.KeyEnter)
-				if choice != "乙" {
+				if choice.Peek() != "乙" {
 					t.Fatal("下拉框方向键与确认未选择选项")
 				}
 				click("选择框")
@@ -100,7 +102,7 @@ func TestThemedControls(t *testing.T) {
 					writePNG(t, filepath.Join(out, fmt.Sprintf("controls-theme-%d-dark-%v.png", theme, dark)), tt.Image())
 				}
 				tt.Key(0, ui.KeyEscape)
-				if choice != "乙" || tt.HasText("甲") {
+				if choice.Peek() != "乙" || tt.HasText("甲") {
 					t.Fatal("关闭下拉浮层后选择丢失或选项未隐藏")
 				}
 			})
@@ -114,13 +116,14 @@ func TestGlassSegmentedAnimation(t *testing.T) {
 		t.Run(fmt.Sprintf("dark-%v", dark), func(t *testing.T) {
 			a := NewApp()
 			a.settings.Theme = themeGlass
-			first, second := 0, 0
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.applyTheme(c)
-				c.Root().Background(c.Theme().Background)
-				ui.Column(c).Padding(12).Gap(12).Children(func() {
-					a.themeSegmented(c, &first, "短", "较长的选项", "末项").Label("第一组")
-					a.themeSegmented(c, &second, "独立选项", "第二组末项").Label("第二组")
+			first, second := ui.NewSignal(0), ui.NewSignal(0)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				a.applyTheme()
+				c.Root().Style(s.Background(s.Palette.Background))
+				ui.Column().Style(s.Padding(12), s.Gap(12)).Children(func() {
+					a.themeSegmented(first, "短", "较长的选项", "末项").Label("第一组")
+					a.themeSegmented(second, "独立选项", "第二组末项").Label("第二组")
 				})
 			}, 360, 120)
 			tt.SetDark(dark)
@@ -136,7 +139,7 @@ func TestGlassSegmentedAnimation(t *testing.T) {
 				return crop.Pix
 			}
 			initial, independent := snapshot("第一组"), snapshot("第二组")
-			first = 1
+			first.Set(1)
 			tt.Frame()
 			tt.Advance(70 * time.Millisecond)
 			middle := snapshot("第一组")
@@ -149,7 +152,7 @@ func TestGlassSegmentedAnimation(t *testing.T) {
 				t.Fatal("第一组的动画影响了独立分段控件")
 			}
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-			first = 0
+			first.Set(0)
 			tt.Frame()
 			if !bytes.Equal(initial, snapshot("第一组")) {
 				t.Fatal("减少动态效果时滑块未立即回到首项")
@@ -164,23 +167,23 @@ func TestThemeSwitchInteraction(t *testing.T) {
 		t.Run(fmt.Sprintf("theme-%d", theme), func(t *testing.T) {
 			a := NewApp()
 			a.settings.Theme = theme
-			on, disabled := false, false
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.applyTheme(c)
-				a.themeSwitch(c, &on).Label("测试开关").Disabled(disabled)
+			on, disabled := ui.NewSignal(false), ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				a.applyTheme()
+				a.themeSwitch(on).Label("测试开关").Disabled(disabled)
 			}, 80, 40)
-			if err := tt.Click("测试开关"); err != nil || !on || !tt.Focused("测试开关") {
+			if err := tt.Click("测试开关"); err != nil || !on.Peek() || !tt.Focused("测试开关") {
 				t.Fatalf("点击开关未启用或未聚焦：%v", err)
 			}
 			tt.Key(0, ui.KeySpace)
-			if on {
+			if on.Peek() {
 				t.Fatal("空格未关闭开关")
 			}
-			disabled = true
+			disabled.Set(true)
 			tt.Frame()
-			tt.ClickAt(18, 10)
+			tt.ClickAt(ui.Point{X: 18, Y: 10})
 			tt.Key(0, ui.KeySpace)
-			if on {
+			if on.Peek() {
 				t.Fatal("禁用开关仍响应点击或空格")
 			}
 		})
@@ -193,12 +196,13 @@ func TestGlassSwitchFeedback(t *testing.T) {
 		t.Run(fmt.Sprintf("dark-%v", dark), func(t *testing.T) {
 			a := NewApp()
 			a.settings.Theme = themeGlass
-			on := false
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.applyTheme(c)
-				c.Root().Background(c.Theme().Surface)
-				ui.Box(c).Padding(16).Children(func() {
-					a.themeSwitch(c, &on).Label("玻璃开关")
+			on := ui.NewSignal(false)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				a.applyTheme()
+				c.Root().Style(s.Background(s.Palette.Surface))
+				ui.Box().Style(s.Padding(16)).Children(func() {
+					a.themeSwitch(on).Label("玻璃开关")
 				})
 			}, 100, 60)
 			tt.SetScale(2)
@@ -231,7 +235,7 @@ func TestGlassSwitchFeedback(t *testing.T) {
 			}
 			whiteKnob(1.0 / 3)
 			capture("off")
-			tt.Press(x, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
 			start := bytes.Clone(tt.Image().Pix)
 			tt.Advance(75 * time.Millisecond)
 			middle := bytes.Clone(tt.Image().Pix)
@@ -239,25 +243,25 @@ func TestGlassSwitchFeedback(t *testing.T) {
 			if bytes.Equal(start, middle) || bytes.Equal(middle, tt.Image().Pix) {
 				t.Fatal("按压未经过中间形态完成玻璃变形")
 			}
-			tt.Release(x, y)
-			if !on {
+			tt.Release(ui.Point{X: x, Y: y})
+			if !on.Peek() {
 				t.Fatal("释放玻璃开关后未启用")
 			}
 			tt.Advance(200 * time.Millisecond)
 			whiteKnob(2.0 / 3)
 			capture("on")
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
-			tt.Press(x, y)
-			tt.Move(x+4, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
+			tt.MoveTo(ui.Point{X: x + 4, Y: y})
 			capture("drag")
 			instant := bytes.Clone(tt.Image().Pix)
 			tt.Advance(200 * time.Millisecond)
 			if !bytes.Equal(instant, tt.Image().Pix) {
 				t.Fatal("减少动态效果时按压变形未立即完成")
 			}
-			tt.Release(x, y)
+			tt.Release(ui.Point{X: x, Y: y})
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true, ReduceTransparency: true})
-			tt.Press(x, y)
+			tt.Press(ui.Point{X: x, Y: y}, 0)
 			whiteKnob(0.5)
 			tt.CancelPress()
 		})
@@ -285,13 +289,13 @@ func TestGlassSwitchDrag(t *testing.T) {
 					a := NewApp()
 					a.settings.Theme = themeGlass
 					saved := test.on
-					tt := ui.NewTester(func(c *ui.Context) {
-						a.applyTheme(c)
-						c.Root().Background(c.Theme().Surface)
-						ui.Box(c).Padding(16).Children(func() {
-							on := saved
-							a.themeSwitch(c, &on).Label("拖动开关").Disabled(test.disabled)
-							saved = on
+					tt := ui.NewTester(func() {
+						c := ui.Current()
+						a.applyTheme()
+						c.Root().Style(s.Background(s.Palette.Surface))
+						ui.Box().Style(s.Padding(16)).Children(func() {
+							on := ui.NewSignal(saved)
+							a.themeSwitch(on).Label("拖动开关").Disabled(test.disabled).OnChange(func() { saved = on.Peek() })
 						})
 					}, 100, 60)
 					tt.SetDark(dark)
@@ -308,9 +312,9 @@ func TestGlassSwitchDrag(t *testing.T) {
 					if direction == ui.RightToLeft {
 						x, dx = r.X+r.W-(x-r.X), -dx
 					}
-					tt.Press(x, y)
+					tt.Press(ui.Point{X: x, Y: y}, 0)
 					pressed := bytes.Clone(tt.Image().Pix)
-					tt.Move(x+dx, y)
+					tt.MoveTo(ui.Point{X: x + dx, Y: y})
 					if !test.disabled && bytes.Equal(pressed, tt.Image().Pix) {
 						t.Fatal("拖动时滑块未跟随指针移动")
 					}
@@ -320,7 +324,7 @@ func TestGlassSwitchDrag(t *testing.T) {
 					if test.cancel {
 						tt.CancelPress()
 					} else {
-						tt.Release(x+dx, y)
+						tt.Release(ui.Point{X: x + dx, Y: y})
 					}
 					if saved != test.want {
 						t.Fatalf("松手后的开关状态为 %v，期望 %v", saved, test.want)
@@ -344,7 +348,7 @@ func TestThemeSwitchAndPersistence(t *testing.T) {
 	panel := ui.NewTester(a.view, 1180, barHeight)
 	panel.Frame()
 	classic := bytes.Clone(panel.Image().Pix)
-	settings := ui.NewTester(func(c *ui.Context) { a.settingsAppearance(c, pal(c)) }, 560, 240)
+	settings := ui.NewTester(func() { a.settingsAppearance(pal()) }, 560, 240)
 	for _, choice := range []struct {
 		label string
 		theme int
@@ -380,14 +384,15 @@ func TestPanelSettingsMenu(t *testing.T) {
 		for _, form := range []int{formPanel, formBar} {
 			t.Run(fmt.Sprintf("theme-%d-form-%d", theme, form), func(t *testing.T) {
 				a := NewApp()
-				a.form, a.settings = form, types.DefaultSettings()
+				a.form.Set(form)
+				a.settings = types.DefaultSettings()
 				a.settings.Theme = theme
 				initTestStore(t, a)
 				width, height := panelWidth, panelHeight
 				if form == formBar {
 					width, height = 1180, barHeight
 				}
-				tt := ui.NewTester(a.view, width, height)
+				tt := ui.NewTester(a.view, float32(width), float32(height))
 				hint := locales.PanelHint(prettyHotkey(a.shortcutAccel("paste")), prettyHotkey(a.shortcutAccel("preview")))
 				if tt.HasText(hint) {
 					t.Fatal("底栏仍显示快捷键提示")
@@ -410,7 +415,7 @@ func TestPanelSettingsMenu(t *testing.T) {
 				if form == formBar {
 					target, label = formPanel, locales.SwitchToPointer()
 				}
-				if err := tt.ChooseMenuItem(label); err != nil || a.form != target {
+				if err := tt.ChooseMenuItem(label); err != nil || a.form.Peek() != target {
 					t.Fatalf("设置菜单无法切换面板形态：%v", err)
 				}
 			})
@@ -423,34 +428,36 @@ func TestTabsScrollbarDrag(t *testing.T) {
 	for _, theme := range []int{themeClassic, themeGlass} {
 		t.Run(fmt.Sprintf("theme-%d", theme), func(t *testing.T) {
 			a := NewApp()
-			a.form, a.settings = formPanel, types.DefaultSettings()
+			a.form.Set(formPanel)
+			a.settings = types.DefaultSettings()
 			a.settings.Theme = theme
 			for i := range 12 {
 				a.settings.CustomTabs = append(a.settings.CustomTabs, types.Tab{ID: fmt.Sprint(i), Name: fmt.Sprintf("工作列表%02d", i)})
 			}
-			tt := ui.NewTester(func(c *ui.Context) {
-				a.applyTheme(c)
-				p := pal(c)
-				c.Root().Background(p.bg)
-				a.tabsRow(c, p)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				a.applyTheme()
+				p := pal()
+				c.Root().Style(s.Background(p.bg))
+				a.tabsRow(p)
 			}, panelMinWidth, 40)
 			before, ok := tt.Find(locales.All())
 			if !ok {
 				t.Fatal("列表分组未显示")
 			}
-			tt.Move(before.X+before.W/2, before.Y+before.H/2)
+			tt.MoveTo(ui.Point{X: before.X + before.W/2, Y: before.Y + before.H/2})
 			y := float32(26)
 			if theme == themeGlass {
 				y = 34
 			}
 			thumb := tt.Image().RGBAAt(32, int(y))
-			tt.Move(32, y)
+			tt.MoveTo(ui.Point{X: 32, Y: y})
 			if tt.Image().RGBAAt(32, int(y)) != thumb {
 				t.Fatal("鼠标移入滚动条后滚动条消失")
 			}
-			tt.Press(32, y)
-			tt.Move(192, y)
-			tt.Release(192, y)
+			tt.Press(ui.Point{X: 32, Y: y}, 0)
+			tt.MoveTo(ui.Point{X: 192, Y: y})
+			tt.Release(ui.Point{X: 192, Y: y})
 			if after, ok := tt.Find(locales.All()); ok && after == before {
 				t.Fatal("拖动滚动条未改变分组位置")
 			}
@@ -473,7 +480,9 @@ func TestGlassFloatingHeader(t *testing.T) {
 					t.Fatal(err)
 				}
 				a := NewApp()
-				a.st, a.settings, a.form = st, st.Settings(), formPanel
+				a.st = st
+				a.settings = st.Settings()
+				a.form.Set(formPanel)
 				a.settings.Theme = themeGlass
 				var records []*types.Record
 				for i := range 30 {
@@ -482,7 +491,7 @@ func TestGlassFloatingHeader(t *testing.T) {
 				for i := len(records) - 1; i >= 0; i-- {
 					st.Add(records[i])
 				}
-				tt := ui.NewTester(a.view, size.w, size.h)
+				tt := ui.NewTester(a.view, float32(size.w), float32(size.h))
 				tt.SetDark(dark)
 				tt.Frame()
 				search, ok := tt.Find("搜索记录")
@@ -497,7 +506,7 @@ func TestGlassFloatingHeader(t *testing.T) {
 				crop := image.NewRGBA(region)
 				draw.Draw(crop, region, tt.Image(), region.Min, draw.Src)
 				before := bytes.Clone(crop.Pix)
-				tt.Scroll(float32(size.w-3), 75, 0, 120)
+				tt.Scroll(ui.Point{X: float32(size.w - 3), Y: 75}, 0, 120)
 				if current, ok := tt.Find("搜索记录"); !ok || current != search {
 					t.Fatal("滚动改变了悬浮搜索框的位置")
 				}
@@ -516,34 +525,34 @@ func TestGlassFloatingHeader(t *testing.T) {
 					}
 					writePNG(t, filepath.Join(out, fmt.Sprintf("glass-floating-%v-%d.png", dark, size.w)), tt.Image())
 				}
-				a.sel = 14
-				a.list.ScrollTo(14, ui.Center)
+				a.sel.Set(14)
+				a.list.ScrollTo(14, s.Center)
 				tt.Frame()
 				for range 10 {
 					tt.Key(0, ui.KeyUp)
-					r, ok := tt.Find(recordTitle(records[a.sel]))
+					r, ok := tt.Find(recordTitle(records[a.sel.Peek()]))
 					if !ok || r.Y < glassHeaderHeight || r.Y+r.H > float32(size.h-30) {
-						t.Fatalf("键盘选择的记录被悬浮控制区遮挡：索引 %d，位置 %+v", a.sel, r)
+						t.Fatalf("键盘选择的记录被悬浮控制区遮挡：索引 %d，位置 %+v", a.sel.Peek(), r)
 					}
 				}
 				tt.Type("悬浮测试记录 00")
-				if len(a.vis) != 1 || a.vis[0].ID != records[0].ID {
+				if len(a.vis.Peek()) != 1 || a.vis.Peek()[0].ID != records[0].ID {
 					t.Fatal("悬浮搜索框未更新筛选结果")
 				}
 				tt.Key(ui.Cmd, ui.KeyA)
 				tt.Key(0, ui.KeyBackspace)
-				tt.TypeKey(0, ui.KeySpace, " ")
-				if !a.preview {
+				tt.Type(" ")
+				if !a.preview.Peek() {
 					t.Fatal("悬浮搜索框中无法通过空格预览")
 				}
 				tt.Key(0, ui.KeyEscape)
-				if a.preview || !tt.Focused("搜索记录") {
+				if a.preview.Peek() || !tt.Focused("搜索记录") {
 					t.Fatal("关闭预览后未恢复悬浮搜索框")
 				}
 				if err := tt.Click("添加列表"); err != nil {
 					t.Fatal(err)
 				}
-				if err := tt.ChooseMenuItem("智能列表"); err != nil || a.prompt == nil || !a.prompt.tab.Smart {
+				if err := tt.ChooseMenuItem("智能列表"); err != nil || a.prompt.Peek() == nil || !a.prompt.Peek().tab.Smart {
 					t.Fatalf("悬浮新增入口无法创建智能列表：%v", err)
 				}
 			})
@@ -557,7 +566,8 @@ func TestNewRecordScrollPosition(t *testing.T) {
 		for _, scroll := range []float32{0, 120} {
 			t.Run(fmt.Sprintf("theme-%d-scroll-%.0f", theme, scroll), func(t *testing.T) {
 				a := NewApp()
-				a.form, a.settings = formPanel, types.DefaultSettings()
+				a.form.Set(formPanel)
+				a.settings = types.DefaultSettings()
 				a.settings.Theme = theme
 				var records []*types.Record
 				for i := range 30 {
@@ -571,19 +581,19 @@ func TestNewRecordScrollPosition(t *testing.T) {
 					t.Fatal("初始记录未显示")
 				}
 				if scroll > 0 {
-					tt.Scroll(panelWidth-3, 200, 0, scroll)
-					if a.listScroll.Y <= 0 {
+					tt.Scroll(ui.Point{X: panelWidth - 3, Y: 200}, 0, scroll)
+					if a.listScroll.Y() <= 0 {
 						t.Fatal("列表未滚动")
 					}
 				}
-				offset := a.listScroll.Y
+				offset := a.listScroll.Y()
 				if _, _, err := a.st.Capture(&types.Record{ID: "latest", Kind: types.KindText, Text: "最新记录"}, nil, nil); err != nil {
 					t.Fatal(err)
 				}
 				a.reload()
 				tt.Frame()
-				if a.listScroll.Y != offset {
-					t.Fatalf("新增记录改变了滚动偏移：%v → %v", offset, a.listScroll.Y)
+				if a.listScroll.Y() != offset {
+					t.Fatalf("新增记录改变了滚动偏移：%v → %v", offset, a.listScroll.Y())
 				}
 				if scroll == 0 {
 					if latest, ok := tt.Find("最新记录"); !ok || latest.Y != first.Y {
@@ -614,7 +624,7 @@ func TestGlassSettingsHeader(t *testing.T) {
 				a := NewApp()
 				a.st, a.settings = st, st.Settings()
 				a.settings.Theme = themeGlass
-				tt := ui.NewTester(a.settingsView, size.w, size.h)
+				tt := ui.NewTester(a.settingsView, float32(size.w), float32(size.h))
 				tt.SetDark(dark)
 				tt.SetTitleBar(size.bar)
 				height := max(size.bar.Height, 46)
@@ -633,7 +643,7 @@ func TestGlassSettingsHeader(t *testing.T) {
 				if !ok || appearance.Y < height+20 {
 					t.Fatal("初始设置分组被标题栏遮挡")
 				}
-				tt.Scroll(float32(size.w)/2, height+20, 0, 160)
+				tt.Scroll(ui.Point{X: float32(size.w) / 2, Y: height + 20}, 0, 160)
 				if current, ok := tt.Find("设置"); !ok || current != title {
 					t.Fatal("滚动改变了设置标题的位置")
 				}
@@ -643,7 +653,7 @@ func TestGlassSettingsHeader(t *testing.T) {
 				if current, ok := tt.Find("外观与形态"); !ok || current.Y >= appearance.Y {
 					t.Fatal("分类明细未独立滚动")
 				}
-				tt.Scroll(float32(size.w)/2, height+20, 0, -160)
+				tt.Scroll(ui.Point{X: float32(size.w) / 2, Y: height + 20}, 0, -160)
 				if err := tt.Click("经典"); err != nil || a.settings.Theme != themeClassic {
 					t.Fatalf("设置页无法切回经典主题：%v", err)
 				}

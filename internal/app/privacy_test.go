@@ -85,7 +85,7 @@ func TestExcludedAppsSettings(t *testing.T) {
 		t.Setenv("MYGO_LOCALE", lang)
 		for _, theme := range []int{themeClassic, themeGlass} {
 			a.settings.Theme = theme
-			tt = ui.NewTester(func(c *ui.Context) { a.settingsPrivacy(c, pal(c)) }, 520, 400)
+			tt = ui.NewTester(func() { a.settingsPrivacy(pal()) }, 520, 400)
 			tt.SetLocale(lang)
 			if !tt.HasText(locales.AddExcludedApp()) || !tt.HasText("Test App") {
 				t.Fatalf("%s 主题 %d 未显示应用排除设置", lang, theme)
@@ -119,23 +119,23 @@ func TestExcludedAppsSettings(t *testing.T) {
 		t.Fatal("空白规则与图片大小默认值不正确")
 	}
 	whitespace, _ := tt.Find(locales.ExcludeWhitespace())
-	tt.ClickAt(486, whitespace.Y+whitespace.H/2)
+	tt.ClickAt(ui.Point{X: 486, Y: whitespace.Y + whitespace.H/2})
 	unit, _ := tt.Find("MiB")
-	tt.ClickAt(unit.X-110, unit.Y+unit.H/2)
+	tt.ClickAt(ui.Point{X: unit.X - 110, Y: unit.Y + unit.H/2})
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("2")
 	if st.Settings().ExcludeWhitespace || st.Settings().ImageLimitMiB != 2 {
 		t.Fatal("空白规则与图片大小修改未即时保存")
 	}
 	unit, _ = tt.Find("MiB")
-	tt.ClickAt(unit.X-110, unit.Y+unit.H/2)
+	tt.ClickAt(ui.Point{X: unit.X - 110, Y: unit.Y + unit.H/2})
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("0")
 	if a.settings.ImageLimitMiB != 0 || st.Settings().ImageLimitMiB != 0 {
 		t.Fatal("输入 0 未关闭图片大小限制并保存")
 	}
 	rule, _ := tt.Find(locales.ExcludeConfidential())
-	tt.ClickAt(486, rule.Y+rule.H/2)
+	tt.ClickAt(ui.Point{X: 486, Y: rule.Y + rule.H/2})
 	if !a.settings.ExcludeConfidential || !st.Settings().ExcludeConfidential {
 		t.Fatal("机密内容排除开关未即时生效并保存")
 	}
@@ -164,7 +164,7 @@ func TestExcludedAppsSettings(t *testing.T) {
 	}
 	tt.Frame()
 	rule, _ = tt.Find(locales.ExcludeConfidential())
-	tt.ClickAt(486, rule.Y+rule.H/2)
+	tt.ClickAt(ui.Point{X: 486, Y: rule.Y + rule.H/2})
 	if a.settings.ExcludeConfidential || st.Settings().ExcludeConfidential {
 		t.Fatal("机密内容排除规则无法关闭")
 	}
@@ -192,7 +192,7 @@ func TestDefaultExcludedAppsSettings(t *testing.T) {
 	}
 	for _, app := range defaults {
 		if app.Name == "1Password" {
-			a.installedApps = []mygo.InstalledApp{{ID: app.ID, Name: app.Name, Path: dir}}
+			a.installedApps.Set([]mygo.InstalledApp{{ID: app.ID, Name: app.Name, Path: dir}})
 		}
 	}
 	var tt *ui.Tester
@@ -200,7 +200,7 @@ func TestDefaultExcludedAppsSettings(t *testing.T) {
 		t.Setenv("MYGO_LOCALE", lang)
 		for _, theme := range []int{themeClassic, themeGlass} {
 			a.settings.Theme = theme
-			tt = ui.NewTester(func(c *ui.Context) { a.settingsPrivacy(c, pal(c)) }, 520, 680)
+			tt = ui.NewTester(func() { a.settingsPrivacy(pal()) }, 520, 680)
 			tt.SetLocale(lang)
 			for _, app := range defaults {
 				if tt.HasText(app.Name) != (app.Name == "1Password") {
@@ -273,9 +273,9 @@ func TestExcludedAppsListSelection(t *testing.T) {
 						{ID: "second", Name: "Second", Path: path},
 					}
 				})
-				tt := ui.NewTester(func(c *ui.Context) {
-					a.applyTheme(c)
-					a.settingsExcludedApps(c, pal(c))
+				tt := ui.NewTester(func() {
+					a.applyTheme()
+					a.settingsExcludedApps(pal())
 				}, 520, 300)
 				tt.SetDark(dark)
 				click := func(label string) {

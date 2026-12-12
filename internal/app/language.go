@@ -10,8 +10,8 @@ import (
 )
 
 // settingsLanguage 按保存的语言偏好显示选项并通过 MyGo 应用语言
-func (a *App) settingsLanguage(c *ui.Context, p palette) {
-	settingRow(c, p, locales.Language(), "", func() {
+func (a *App) settingsLanguage(p palette) {
+	settingRow(p, locales.Language(), "", func() {
 		languages := mygo.App.Languages()
 		choices := []string{locales.FollowSystem()}
 		for _, tag := range languages {
@@ -21,18 +21,17 @@ func (a *App) settingsLanguage(c *ui.Context, p palette) {
 		if native.LocaleOverride() != "" {
 			current = i18n.Autonym(i18n.Locale())
 		}
-		selected := current
-		a.themeSelect(c, &selected, choices).Label(locales.Language())
-		if selected != current {
+		selected := ui.NewSignal(current)
+		a.themeSelect(selected, choices).Label(locales.Language()).OnChange(func() {
 			tag := ""
 			for i, choice := range choices[1:] {
-				if selected == choice {
+				if selected.Peek() == choice {
 					tag = languages[i]
 					break
 				}
 			}
 			mygo.App.SetLocale(tag)
-		}
+		})
 	})
 }
 

@@ -115,15 +115,17 @@ func (a *App) pasteAsMenu(m *ui.Menu, rec *types.Record) {
 		for _, option := range options {
 			if option.label == "" {
 				s.Separator()
-			} else if s.Item(option.label).Chosen() {
-				a.later(func() { a.pasteAs(rec, option.format) })
+			} else {
+				s.Item(option.label).OnClick(func() {
+					a.later(func() { a.pasteAs(rec, option.format) })
+				})
 			}
 		}
 	}).Shortcut(a.shortcutKeys("pasteAs"))
 }
 
 // openPasteAs 在当前记录或预览区域右侧打开原生粘贴格式菜单并在选择后执行粘贴
-func (a *App) openPasteAs(c *ui.Context) {
+func (a *App) openPasteAs() {
 	rec := a.selected()
 	if rec == nil {
 		return
@@ -132,7 +134,7 @@ func (a *App) openPasteAs(c *ui.Context) {
 	if len(options) == 0 {
 		return
 	}
-	bounds := a.pasteAnchor.Bounds(c)
+	bounds := a.pasteAnchor.Bounds()
 	a.later(func() {
 		go mygo.RunOnMain(func() {
 			var chosen *pasteOption

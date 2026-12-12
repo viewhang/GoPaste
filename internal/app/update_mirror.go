@@ -67,15 +67,16 @@ func normalizeUpdateMirror(raw string) (string, error) {
 
 // saveUpdateMirror 保存已校验的镜像地址并立即应用到后续更新请求
 func (a *App) saveUpdateMirror() {
-	prefix, err := normalizeUpdateMirror(a.updateMirrorInput)
+	prefix, err := normalizeUpdateMirror(a.updateMirrorInput.Peek())
 	if err != nil {
-		a.updateMirrorError = err.Error()
+		a.updateMirrorError.Set(err.Error())
 		return
 	}
 	a.setSetting(func(s *types.Settings) { s.UpdateMirror = prefix })
 	if a.settings.UpdateMirror == prefix {
 		setUpdateMirror(prefix)
-		a.updateMirrorInput, a.updateMirrorError = prefix, ""
+		a.updateMirrorInput.Set(prefix)
+		a.updateMirrorError.Set("")
 	}
 }
 

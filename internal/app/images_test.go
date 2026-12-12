@@ -183,10 +183,17 @@ func testAnimatedPreview(t *testing.T, data []byte, format string) {
 	for _, record := range records {
 		t.Run(string(record.Kind), func(t *testing.T) {
 			a := NewApp()
-			a.st, a.preview = st, true
+			a.st = st
+			a.preview.Set(true)
 			t.Cleanup(a.releaseImages)
-			current := record
-			tt := ui.NewTester(func(c *ui.Context) { a.previewBody(c, pal(c), current) }, 200, 180)
+			a.detail.Set(record)
+			tt := ui.NewTester(func() {
+				ui.DynamicOn(a.detail.Get, func(r *types.Record) {
+					if r != nil {
+						a.previewBody(pal(), r)
+					}
+				})
+			}, 200, 180)
 			player := a.previewVideo
 			if player == nil || !player.Loop() || tt.Image().RGBAAt(100, 90) != red {
 				t.Fatal("动图预览未显示首帧或启用循环播放")
@@ -203,13 +210,14 @@ func testAnimatedPreview(t *testing.T, data []byte, format string) {
 			if a.previewVideo != player {
 				t.Fatal("动图重绘时重复创建了播放器")
 			}
-			current = &types.Record{Kind: types.KindImage, Image: still}
+			a.detail.Set(&types.Record{Kind: types.KindImage, Image: still})
 			tt.Frame()
 			if a.previewVideo != nil || player.Playing() {
 				t.Fatal("切换静态图片后动图播放器未释放")
 			}
 			for _, close := range []func(){a.closePreview, a.hide} {
-				current = record
+				a.detail.Set(record)
+				a.preview.Set(true)
 				tt.Frame()
 				player = a.previewVideo
 				close()
@@ -235,10 +243,10 @@ func TestGIFFileActualFormat(t *testing.T) {
 	a := NewApp()
 	t.Cleanup(a.releaseImages)
 	record := &types.Record{Kind: types.KindFile, Files: []types.FileRef{{Path: path}}}
-	tt := ui.NewTester(func(c *ui.Context) { a.previewBody(c, pal(c), record) }, 200, 180)
+	tt := ui.NewTester(func() { a.previewBody(pal(), record) }, 200, 180)
 	bitmap := a.previewImage.image
 	if bitmap == nil || a.previewVideo != nil || tt.Image().RGBAAt(100, 90) != want {
-		t.Fatal("扩展名为 GIF 的 PNG 未按静态图片显示")
+		t.Fatalf("扩展名为 GIF 的 PNG 未按静态图片显示，位图 %v，中心像素 %v", bitmap != nil, tt.Image().RGBAAt(100, 90))
 	}
 	tt.Frame()
 	if a.previewImage.image != bitmap {
@@ -257,10 +265,10 @@ func TestPNGFilePreview(t *testing.T) {
 	}
 	rec := &types.Record{Kind: types.KindFile, Files: []types.FileRef{{Path: path, Name: filepath.Base(path)}}}
 	a := NewApp()
-	for _, render := range []func(*ui.Context){
-		func(c *ui.Context) { a.panelRow(c, rec, 0) },
-		func(c *ui.Context) { a.barCard(c, rec, 0) },
-		func(c *ui.Context) { a.previewBody(c, pal(c), rec) },
+	for _, render := range []func(){
+		func() { a.panelRow(rec, 0, ui.NewSelector(a.sel)) },
+		func() { a.barCard(rec, 0, ui.NewSelector(a.sel)) },
+		func() { a.previewBody(pal(), rec) },
 	} {
 		tt := ui.NewTester(render, panelWidth, barHeight)
 		if !tt.HasText(filepath.Base(path)) || !bytes.Contains(tt.Image().Pix, []byte{want.R, want.G, want.B, want.A}) {
@@ -305,14 +313,15 @@ func TestCompactDragPreview(t *testing.T) {
 		for _, dark := range []bool{false, true} {
 			t.Run(fmt.Sprintf("form-%d-dark-%v", form, dark), func(t *testing.T) {
 				a := NewApp()
-				a.form, a.settings = form, types.DefaultSettings()
+				a.form.Set(form)
+				a.settings = types.DefaultSettings()
 				records := []*types.Record{{ID: "drag", Kind: types.KindText, Text: "拖拽预览内容"}}
 				initTestStore(t, a, records...)
 				w, h := panelWidth, panelHeight
 				if form == formBar {
 					w, h = 1180, barHeight
 				}
-				tt := ui.NewTester(a.view, w, h)
+				tt := ui.NewTester(a.view, float32(w), float32(h))
 				tt.SetDark(dark)
 				before := bytes.Clone(a.dragImage.Pix)
 				if !bytes.Equal(before, make([]byte, len(before))) {
@@ -323,8 +332,8 @@ func TestCompactDragPreview(t *testing.T) {
 					t.Fatal("拖拽来源未显示")
 				}
 				x, y := from.X+from.W/2, from.Y+from.H/2
-				tt.Press(x, y)
-				tt.Move(x+8, y)
+				tt.Press(ui.Point{X: x, Y: y}, 0)
+				tt.MoveTo(ui.Point{X: x + 8, Y: y})
 				if a.dragImage.Bounds().Dx() > 96 || a.dragImage.Bounds().Dy() > 32 || bytes.Equal(before, a.dragImage.Pix) {
 					t.Fatal("拖拽预览未生成或尺寸过大")
 				}
@@ -332,7 +341,7 @@ func TestCompactDragPreview(t *testing.T) {
 					writePNG(t, fmt.Sprintf("../../.mygo/shots/drag-preview-%d-%v.png", form, dark), a.dragImage)
 				}
 				tt.Key(0, ui.KeyEscape)
-				tt.Release(x+8, y)
+				tt.Release(ui.Point{X: x + 8, Y: y})
 			})
 		}
 	}
@@ -354,24 +363,24 @@ func TestBarVisibleImages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.vis = append(a.vis, &types.Record{ID: fmt.Sprint(i), Kind: types.KindImage, Image: name})
+		a.vis.Set(append(a.vis.Peek(), &types.Record{ID: fmt.Sprint(i), Kind: types.KindImage, Image: name}))
 	}
-	tt := ui.NewTester(func(c *ui.Context) { a.barStrip(c, pal(c)) }, 900, 180)
+	tt := ui.NewTester(func() { a.barStrip(pal()) }, 900, 180)
 	if len(a.images.items) > 8 {
 		t.Fatalf("屏幕外图片被解码：%d 张", len(a.images.items))
 	}
-	maxX := a.strip.MaxX
-	if want := float32(len(a.vis))*(cardW+cardGap) - cardGap - (900 - 36); maxX != want {
+	maxX := a.strip.MaxX()
+	if want := float32(len(a.vis.Peek()))*(cardW+cardGap) - cardGap - (900 - 36); maxX != want {
 		t.Fatalf("未保留完整滚动范围：%v", maxX)
 	}
 	a.releaseImages()
-	a.strip.X = 50 * (cardW + cardGap)
+	a.strip.ScrollTo(50*(cardW+cardGap), 0)
 	tt.Frame()
-	if len(a.images.items) > 10 || a.strip.MaxX != maxX {
-		t.Fatalf("滚动后的构建数量或范围异常：%d 张，%v / %v", len(a.images.items), a.strip.MaxX, maxX)
+	if len(a.images.items) > 10 || a.strip.MaxX() != maxX {
+		t.Fatalf("滚动后的构建数量或范围异常：%d 张，%v / %v", len(a.images.items), a.strip.MaxX(), maxX)
 	}
 	for key := range a.images.items {
-		if key == a.vis[0].Image || key == a.vis[len(a.vis)-1].Image {
+		if key == a.vis.Peek()[0].Image || key == a.vis.Peek()[len(a.vis.Peek())-1].Image {
 			t.Fatal("远离可见区域的图片被解码")
 		}
 	}
