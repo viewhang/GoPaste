@@ -21,6 +21,8 @@ const (
 	cgHIDEventTap = 0
 	// kVK_ANSI_V
 	keyCodeV = 9
+	// kVK_Home
+	keyCodeHome = 115
 )
 
 var (
@@ -175,6 +177,20 @@ func nsString(s string) objc.ID {
 		uintptr(unsafe.Pointer(b)), uintptr(len(s)), nsUTF8StringEncoding)
 	runtime.KeepAlive(s)
 	return str
+}
+
+// QueueMenuHome 将不带快捷键修饰符的 Home 放在本应用事件队首，仅供紧接着弹出的菜单选中首项
+func QueueMenuHome(_ uintptr) {
+	withPool(func() {
+		key := cgEventCreateKeyboardEvent(0, keyCodeHome, true)
+		if key == 0 {
+			return
+		}
+		defer cfRelease(key)
+		cgEventSetFlags(key, 0)
+		event := send(class("NSEvent"), "eventWithCGEvent:", key)
+		send(send(class("NSApplication"), "sharedApplication"), "postEvent:atStart:", uintptr(event), 1)
+	})
 }
 
 // PlayCopySound 播放 macOS 的 Jump 复制提示音

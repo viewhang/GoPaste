@@ -14,7 +14,9 @@ import (
 const (
 	processQueryLimitedInformation = 0x1000
 	vkControl                      = 0x11
+	vkHome                         = 0x24
 	vkV                            = 0x56
+	wmKeyDown                      = 0x0100
 	keyEventKeyUp                  = 0x0002
 )
 
@@ -27,11 +29,17 @@ var (
 	procGetClipboardOwner          = user32.NewProc("GetClipboardOwner")
 	procGetWindowThreadProcessID   = user32.NewProc("GetWindowThreadProcessId")
 	procKeybdEvent                 = user32.NewProc("keybd_event")
+	procPostMessage                = user32.NewProc("PostMessageW")
 	procMessageBeep                = user32.NewProc("MessageBeep")
 	procOpenProcess                = kernel32.NewProc("OpenProcess")
 	procQueryFullProcessImageNameW = kernel32.NewProc("QueryFullProcessImageNameW")
 	procCloseHandle                = kernel32.NewProc("CloseHandle")
 )
+
+// QueueMenuHome 只向面板窗口投递 Home，让紧接着弹出的菜单选中首项
+func QueueMenuHome(hwnd uintptr) {
+	procPostMessage.Call(hwnd, wmKeyDown, vkHome, 1)
+}
 
 // PlayCopySound 播放 Windows 的系统提示音
 func PlayCopySound() { procMessageBeep.Call(0) }

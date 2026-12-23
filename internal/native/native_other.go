@@ -4,6 +4,9 @@ package native
 
 import "errors"
 
+// QueueMenuHome 当前平台不预选原生菜单项
+func QueueMenuHome(_ uintptr) {}
+
 // PlayCopySound 当前平台不播放复制提示音
 func PlayCopySound() {}
 

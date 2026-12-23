@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
+	"gopaste/internal/native"
 	"gopaste/internal/types"
 )
 
@@ -124,7 +125,7 @@ func (a *App) pasteAsMenu(m *ui.Menu, rec *types.Record) {
 	}).Shortcut(a.shortcutKeys("pasteAs"))
 }
 
-// openPasteAs 在当前记录或预览区域右侧打开原生粘贴格式菜单并在选择后执行粘贴
+// openPasteAs 在当前记录或预览右侧打开原生粘贴格式菜单，默认高亮首项，确认后才粘贴
 func (a *App) openPasteAs() {
 	rec := a.selected()
 	if rec == nil {
@@ -149,7 +150,10 @@ func (a *App) openPasteAs() {
 					})
 				}
 			}
-			mygo.NewMenu(items).PopupAt(a.win, int(bounds.X+bounds.W), int(bounds.Y))
+			menu := mygo.NewMenu(items)
+			// PopupAt 同步进入菜单事件循环，让菜单优先处理 Home
+			native.QueueMenuHome(a.win.NativeHandle())
+			menu.PopupAt(a.win, int(bounds.X+bounds.W), int(bounds.Y))
 			if chosen != nil {
 				a.pasteAs(rec, chosen.format)
 			}
