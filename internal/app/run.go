@@ -32,11 +32,11 @@ func Run() {
 		Icon: assets.AppIcon,
 		Strings: map[string]updater.Strings{
 			"zh-Hans": {
-				MenuItem: locales.In("zh-Hans").CheckUpdates(), Checking: locales.In("zh-Hans").CheckingUpdates(),
+				MenuItem: trayDialogLabel(locales.In("zh-Hans").CheckUpdates()), Checking: locales.In("zh-Hans").CheckingUpdates(),
 				Downloading: locales.In("zh-Hans").DownloadingUpdates(), Installing: locales.In("zh-Hans").InstallingUpdates(),
 			},
 			"en": {
-				MenuItem: locales.In("en").CheckUpdates(), Checking: locales.In("en").CheckingUpdates(),
+				MenuItem: trayDialogLabel(locales.In("en").CheckUpdates()), Checking: locales.In("en").CheckingUpdates(),
 				Downloading: locales.In("en").DownloadingUpdates(), Installing: locales.In("en").InstallingUpdates(),
 			},
 		},

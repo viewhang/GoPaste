@@ -27,6 +27,14 @@ func (a *App) setUpTray() {
 	a.refreshTray()
 }
 
+// trayDialogLabel 仅在 macOS 菜单栏为打开设置、更新窗口或确认框的命令追加省略号
+func trayDialogLabel(label string) string {
+	if isDarwin {
+		return label + "…"
+	}
+	return label
+}
+
 // trayPauseMenu 与面板共用暂停时长，暂停后将恢复入口放在子菜单首位
 func (a *App) trayPauseMenu() *mygo.MenuItem {
 	item := &mygo.MenuItem{Label: locales.PauseRecording(), Subtitle: a.pauseSummary()}
@@ -53,7 +61,7 @@ func (a *App) refreshTray() {
 		{Label: locales.OpenGoPaste(), Accelerator: a.hotkeyAccel(), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.openPanel()
 		}},
-		{Label: locales.Settings(), Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
+		{Label: trayDialogLabel(locales.Settings()), Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
 		mygo.Separator(),
 		{Label: locales.BottomBar(), Type: mygo.MenuItemRadio, Checked: a.form.Peek() == formBar,
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.setForm(formBar) }},
@@ -62,7 +70,7 @@ func (a *App) refreshTray() {
 		mygo.Separator(),
 		a.trayPauseMenu(),
 		mygo.Separator(),
-		{Label: locales.ClearHistory(), Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: trayDialogLabel(locales.ClearHistory()), Click: func(*mygo.MenuItem, *mygo.Window) {
 			res, err := mygo.Dialog.Message(mygo.MessageOptions{
 				Type:          mygo.MessageWarning,
 				Title:         locales.ClearHistoryTitle(),
