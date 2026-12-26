@@ -145,7 +145,9 @@ tools/with-sqlcipher go tool mygo build -platform windows/amd64 -o build
 
 在 Mac 上运行上述命令会使用项目配置的本地证书生成 DMG。没有该证书时，自用或小范围分享可加 `-sign -` 使用临时签名，例如 `tools/with-sqlcipher go tool mygo build -sign -` 会构建当前 Mac 架构的 DMG。生成签名更新包时，通过 `MYGO_UPDATER_PRIVATE_KEY` 提供 MyGo 更新私钥，也可在本地配置 `updates.privateKey` 指向密钥文件。
 
-正式发布使用 [Release 工作流](.github/workflows/release.yml)：修改 `mygo.json` 的 `version` 并提交，再推送对应标签。将下面的 `<版本号>` 替换为已提交的版本号：
+正式发布使用 [Release 工作流](.github/workflows/release.yml)。修改 `mygo.json` 的 `version`，将 [CHANGELOG.md](CHANGELOG.md) 中的 `## Unreleased` 改为对应版本号（例如 `## 0.3.2`），核对中英文更新日志后一并提交。保留旧版日志，便于跨版本升级时查看。应用内更新窗口和 GitHub 发布页共用本版日志。
+
+推送与已提交版本号对应的标签。
 
 ```bash
 git tag -a "v<版本号>" -m "GoPaste v<版本号>"

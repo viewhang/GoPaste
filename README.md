@@ -145,7 +145,9 @@ Binaries, installers and update files are written to `build/<platform>-<architec
 
 On a Mac, these commands build a DMG with the configured local certificate. For personal builds or sharing with people you trust, use `-sign -` if you do not have that certificate. For example, `tools/with-sqlcipher go tool mygo build -sign -` builds an ad hoc signed app for the current Mac in a DMG. To also generate signed update archives, provide the MyGo update key via `MYGO_UPDATER_PRIVATE_KEY` or set `updates.privateKey` to a local key file.
 
-Official releases use the [Release workflow](.github/workflows/release.yml). Update `version` in `mygo.json`, commit it, then push the matching tag. Replace `<version>` below with the committed version:
+Official releases use the [Release workflow](.github/workflows/release.yml). Update `version` in `mygo.json` and rename `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) to the matching version (for example, `## 0.3.2`). Review the Chinese and English notes and commit both files. Keep older entries so people who skip versions can see what changed. The update window and GitHub release page share the same notes for each release.
+
+Push the tag matching the committed version.
 
 ```bash
 git tag -a "v<version>" -m "GoPaste v<version>"
