@@ -251,6 +251,66 @@ func (msgs Messages) EditText() string {
 	return Catalog.Format(msgs.locale, "editText", nil)
 }
 
+// AddNote says "添加备注"
+// in the language the app shows.
+func AddNote() string {
+	return Catalog.Say("addNote", nil)
+}
+
+// AddNote says "添加备注"
+// in the language of msgs.
+func (msgs Messages) AddNote() string {
+	return Catalog.Format(msgs.locale, "addNote", nil)
+}
+
+// EditNote says "编辑备注"
+// in the language the app shows.
+func EditNote() string {
+	return Catalog.Say("editNote", nil)
+}
+
+// EditNote says "编辑备注"
+// in the language of msgs.
+func (msgs Messages) EditNote() string {
+	return Catalog.Format(msgs.locale, "editNote", nil)
+}
+
+// Note says "备注"
+// in the language the app shows.
+func Note() string {
+	return Catalog.Say("note", nil)
+}
+
+// Note says "备注"
+// in the language of msgs.
+func (msgs Messages) Note() string {
+	return Catalog.Format(msgs.locale, "note", nil)
+}
+
+// NoteHint says "备注可用于搜索，粘贴时不会带上备注"
+// in the language the app shows.
+func NoteHint() string {
+	return Catalog.Say("noteHint", nil)
+}
+
+// NoteHint says "备注可用于搜索，粘贴时不会带上备注"
+// in the language of msgs.
+func (msgs Messages) NoteHint() string {
+	return Catalog.Format(msgs.locale, "noteHint", nil)
+}
+
+// RemoveNoteHint says "清空后保存即可删除备注"
+// in the language the app shows.
+func RemoveNoteHint() string {
+	return Catalog.Say("removeNoteHint", nil)
+}
+
+// RemoveNoteHint says "清空后保存即可删除备注"
+// in the language of msgs.
+func (msgs Messages) RemoveNoteHint() string {
+	return Catalog.Format(msgs.locale, "removeNoteHint", nil)
+}
+
 // TextRequired says "请输入文本"
 // in the language the app shows.
 func TextRequired() string {

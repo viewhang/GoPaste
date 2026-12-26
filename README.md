@@ -88,6 +88,8 @@ Select a record and press `Shift+Enter`, or choose **Paste As** from its context
 
 Choose **Edit Text** from a record’s context menu or preview. Press `⌘S` on macOS or `Ctrl+S` on Windows to save your changes as plain text in the original record. Pressing `Esc` to cancel or saving without changes preserves the original formatting.
 
+Choose **Add Note** from the context menu or preview of any text, image, link, color, or file record. Search and smart list keyword rules match notes. Pasting keeps the note private. To remove a note, choose **Edit Note**, clear the field, and save.
+
 Drag a regular or smart list tab onto another tab to reorder your lists. **All** always stays first.
 
 | Shortcut | Action |

@@ -27,7 +27,8 @@ func TestThemedControls(t *testing.T) {
 				a.settings.Theme = theme
 				text, choice := ui.NewSignal(""), ui.NewSignal("甲")
 				number, segment, clicks, disabled := ui.NewSignal(float64(2)), ui.NewSignal(0), 0, false
-				tt := ui.NewTester(func() {
+				// 单独挂载控件时没有设置页的外观监听，从首帧起使用目标主题
+				tt := ui.NewTesterWith(func() {
 					c := ui.Current()
 					a.applyTheme()
 					c.Root().Style(s.Background(s.Palette.Background))
@@ -45,8 +46,10 @@ func TestThemedControls(t *testing.T) {
 						a.themeSegmented(segment, "第一项", "第二项")
 						a.themeSelect(choice, []string{"甲", "乙"}).Label("选择框")
 					})
-				}, 360, 320)
-				tt.SetDark(dark)
+				}, 360, 320, ui.TesterOptions{Dark: dark})
+				defer tt.Close()
+				tt.SetLocale("zh-Hans")
+				defer tt.SetLocale("")
 				// click 点击指定控件并检查其可访问入口
 				click := func(label string) {
 					t.Helper()
@@ -67,15 +70,31 @@ func TestThemedControls(t *testing.T) {
 				}
 				click("数量")
 				tt.Key(ui.Cmd, ui.KeyA)
+				tt.Type("99")
+				if number.Peek() != 2 || !tt.HasText("99") {
+					t.Fatal("越界输入应保留草稿且不提交")
+				}
+				tt.Key(0, ui.KeyEnter)
+				if tt.HasText("99") || !tt.HasText("2") {
+					t.Fatal("回车后未恢复有效数字")
+				}
+				click("数量")
+				tt.Key(ui.Cmd, ui.KeyA)
 				tt.Type("3")
+				if number.Peek() != 3 {
+					t.Fatal("键入的有效数字未立即生效")
+				}
 				tt.Key(0, ui.KeyUp)
 				tt.Key(0, ui.KeyUp)
 				if number.Peek() != 4 {
 					t.Fatalf("数字编辑或步进范围不正确：%v", number.Peek())
 				}
-				click("Decrease")
-				click("Increase")
-				click("Increase")
+				click("减少")
+				if number.Peek() != 3 {
+					t.Fatal("递减按钮未生效")
+				}
+				click("增加")
+				click("增加")
 				if number.Peek() != 4 {
 					t.Fatalf("上下步进按钮或边界禁用不正确：%v", number.Peek())
 				}

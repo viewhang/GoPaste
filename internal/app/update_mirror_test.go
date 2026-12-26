@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"gopaste/internal/locales"
@@ -134,7 +134,7 @@ func TestUpdateMirrorScope(t *testing.T) {
 
 // TestUpdateMirrorSettings 验证中英文镜像地址的输入、校验、保存与清空
 func TestUpdateMirrorSettings(t *testing.T) {
-	t.Cleanup(func() { mygo.Updater.SetHTTPClient(nil) })
+	t.Cleanup(func() { updater.SetHTTPClient(nil) })
 	for _, tag := range []string{"zh-Hans", "en"} {
 		t.Run(tag, func(t *testing.T) {
 			t.Setenv("MYGO_LOCALE", tag)

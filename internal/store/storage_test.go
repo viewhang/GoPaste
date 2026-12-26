@@ -43,6 +43,20 @@ func captureTest(t *testing.T, s *Store, r *types.Record, image, icon []byte) *t
 	return saved
 }
 
+// TestNoteQuota 验证备注使历史总容量超限时不会连同原记录一起被裁剪
+func TestNoteQuota(t *testing.T) {
+	s := storageTest(t, 1)
+	old := captureTest(t, s, &types.Record{Kind: types.KindText, Text: "原文", Note: "原备注"}, nil, nil)
+	captureTest(t, s, &types.Record{Kind: types.KindText, Text: strings.Repeat("a", 300<<10)}, nil, nil)
+	_, _, err := s.UpdatePreview(old.ID, nil, "", func(r *types.Record) { r.Note = strings.Repeat("b", 300<<10) })
+	if !errors.Is(err, ErrHistoryLimit) {
+		t.Fatalf("超出容量后未拒绝备注修改：%v", err)
+	}
+	if got, ok := s.Get(old.ID); !ok || got.Note != old.Note || got.Text != old.Text {
+		t.Fatal("保存失败后未保留原记录")
+	}
+}
+
 // TestStorageDefaultMigration 验证旧设置保留已有偏好并补齐容量与内容排除规则
 func TestStorageDefaultMigration(t *testing.T) {
 	dir := t.TempDir()

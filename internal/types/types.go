@@ -72,7 +72,9 @@ type Record struct {
 	Summary bool `json:"-"`
 
 	ListID string `json:"listId,omitempty"`
-	Bytes  int64  `json:"bytes,omitempty"`
+	// Note 保存用户备注，仅用于展示和检索，不参与粘贴与内容去重
+	Note  string `json:"note,omitempty"`
+	Bytes int64  `json:"bytes,omitempty"`
 	// DatabaseBytes 保存常驻元数据对应的数据库记录字段字节数
 	DatabaseBytes int64 `json:"-"`
 

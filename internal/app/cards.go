@@ -53,6 +53,14 @@ func cardTime(r *types.Record, size float32) ui.Element {
 		Tooltip(fullTime(r.CreatedAt))
 }
 
+// noteLine 用便签图标和单行文字区分备注与可粘贴的内容
+func noteLine(p palette, r *types.Record) {
+	ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+		ui.Icon(icoNote).Style(style.Width(11), style.Height(11), style.TextColor(p.accent))
+		ui.Text(r.Note).Style(style.Grow(1), style.SingleLine(true), style.FontSize(11), style.TextColor(p.accent)).Tooltip(r.Note)
+	})
+}
+
 // thumbTile 显示原始图片或中性底色的内容类型图标
 func thumbTile(b *ui.Bitmap, r *types.Record, size float32) ui.Element {
 	p := pal()
@@ -121,6 +129,9 @@ func (a *App) panelRow(r *types.Record, i int, selected *ui.Selector[int]) {
 		}
 		ui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 			ui.Text(recordTitle(r)).Style(style.FontSize(titleSize), style.SingleLine(true), style.TextColor(p.text))
+			if r.Note != "" {
+				noteLine(p, r)
+			}
 		})
 		ui.Column().Style(style.Gap(3), style.Align(style.End)).Children(func() {
 			cardTime(r, timeSize).Style(style.TextColor(p.faint))
@@ -193,6 +204,9 @@ func (a *App) barCard(r *types.Record, i int, selected *ui.Selector[int]) {
 				})
 				a.sourceTile(r, 32)
 			})
+			if r.Note != "" {
+				noteLine(p, r)
+			}
 			barBody(a, r, p)
 		})
 		a.quickPasteLabel(i, style.Position(style.Absolute), style.Right(7), style.Bottom(6), style.Padding(2, 4), style.Radius(4), style.TextColor(p.text), style.Background(func() style.Color {
@@ -292,7 +306,7 @@ func barBody(a *App, r *types.Record, p palette) {
 
 // ---- menus ----
 
-// cardMenu 显示粘贴、文本编辑、移动到普通列表及各类型专属操作
+// cardMenu 显示粘贴、正文与备注编辑、移动到普通列表及各类型专属操作
 func (a *App) cardMenu(m *ui.Menu, r *types.Record) {
 	m.Item(locales.Paste()).Shortcut(a.shortcutKeys("paste")).OnClick(func() {
 		a.later(func() { a.paste(r, false) })
@@ -304,6 +318,9 @@ func (a *App) cardMenu(m *ui.Menu, r *types.Record) {
 			a.later(func() { a.editText(r) })
 		})
 	}
+	m.Item(noteAction(r)).OnClick(func() {
+		a.later(func() { a.editNote(r) })
+	})
 	m.Submenu(locales.MoveTo(), func(s *ui.Menu) {
 		s.Item(locales.All()).Checked(r.ListID == "").Disabled(r.ListID == "").OnClick(func() {
 			a.later(func() { a.moveToList(r, types.Tab{ID: "all", Name: locales.All()}) })

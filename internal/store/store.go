@@ -346,7 +346,8 @@ func (s *Store) Capture(r *types.Record, imageData, iconData []byte) (*types.Rec
 			if err != nil {
 				return nil, false, err
 			}
-			rec.ID, rec.ListID = old.ID, old.ListID
+			// 重复复制只刷新剪贴板内容与来源，保留用户整理的列表和备注
+			rec.ID, rec.ListID, rec.Note = old.ID, old.ListID, old.Note
 			if rec.Title == "" {
 				rec.Title = old.Title
 			}
@@ -498,8 +499,8 @@ func (s *Store) updatePreviewLocked(id, url string, data []byte, ext string, fn 
 		}
 	}
 	kept, err := s.pruneLocked(next)
-	// 容量不足时保留原文，避免保存编辑的同时裁掉这条历史
-	if err == nil && edited && !slices.Contains(kept, row.record) {
+	// 容量不足时保留原记录，避免保存正文或备注的同时裁掉这条历史
+	if err == nil && (edited || rec.Note != old.Note) && !slices.Contains(kept, row.record) {
 		err = ErrHistoryLimit
 	}
 	if err == nil {

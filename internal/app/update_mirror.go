@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/netproxy"
+	"github.com/egoist/mygo/plugins/updater"
 
 	"gopaste/internal/locales"
 	"gopaste/internal/types"
@@ -83,10 +83,10 @@ func (a *App) saveUpdateMirror() {
 // setUpdateMirror 配置更新器的镜像客户端并在清空时恢复默认客户端
 func setUpdateMirror(prefix string) {
 	if prefix == "" {
-		mygo.Updater.SetHTTPClient(nil)
+		updater.SetHTTPClient(nil)
 		return
 	}
-	mygo.Updater.SetHTTPClient(&http.Client{
+	updater.SetHTTPClient(&http.Client{
 		Transport: &updateMirrorTransport{base: netproxy.Transport(), prefix: prefix},
 	})
 }
