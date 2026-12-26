@@ -2,8 +2,6 @@ package app
 
 import (
 	"math"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
@@ -196,78 +194,35 @@ func (a *App) themeTextInput(value *ui.Signal[string]) *ui.TextInputElement {
 	return input
 }
 
-// themeNumberInput 保留输入中的临时文本，仅提交有效数字，失焦时恢复格式
+// themeNumberInput 由 MyGo 处理数字校验、步进和本地化，保留两种主题共用的上下箭头布局
 func (a *App) themeNumberInput(value *ui.Signal[float64], lo, hi, step float64, label string) ui.Element {
 	t := currentTheme()
+	group := ui.NumberInput(value, lo, hi, step).Style(style.Width(t.Space(32)))
+	input := group.Input().InputMethod(false).OnSubmit(ui.Current().Blur)
+	input.Label(label).Style(style.Width(style.Fill), style.Padding(t.Space(1.5), t.Space(6)+1, t.Space(1.5), t.Space(2.5)), style.Radius(t.Radius))
+	a.themeControl(input.Element)
+
+	// 只替换按钮的可见符号，保留原生的键盘操作、无障碍名称和边界禁用状态
 	border := t.Border
 	if a.settings.Theme == themeGlass {
 		border = pal().hair
 	}
-	group := ui.Row().Style(style.Align(style.Stretch), style.Width(t.Space(32)), style.NoShrink(true)).Role(ui.RoleGroup)
-	decimals := 0
-	if raw := strconv.FormatFloat(step, 'f', -1, 64); strings.Contains(raw, ".") {
-		decimals = len(raw) - strings.IndexByte(raw, '.') - 1
-	}
-	format := func() string { return strconv.FormatFloat(value.Peek(), 'f', decimals, 64) }
-	text := ui.NewSignal(format())
-	commit := func(v float64) {
-		factor := math.Pow10(decimals)
-		v = math.Round(max(lo, min(hi, v))*factor) / factor
-		if v != value.Peek() {
-			value.Set(v)
-			group.SetChanged()
-		}
-	}
-	advance := func(delta float64) { commit(value.Peek() + delta); text.Set(format()) }
-	group.Children(func() {
-		ui.Box().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
-			input := ui.TextInputBase(text)
-			input.OnChange(func() {
-				if v, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 64); err == nil && v >= lo && v <= hi {
-					commit(v)
-				}
-			}).OnSubmit(func() { text.Set(format()) })
-			input.OnFocus(func(in bool) {
-				if !in {
-					text.Set(format())
-				}
-			})
-			input.OnShortcut(0, ui.KeyUp, func() { advance(step) }).OnShortcut(0, ui.KeyDown, func() { advance(-step) })
-			input.Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(t.Space(1.5), t.Space(6)+1, t.Space(1.5), t.Space(2.5)), style.Radius(t.Radius),
-				style.Background(t.Surface), style.BorderWidth(1), style.BorderColor(border),
-				style.Hover(style.BorderColor(t.Border.Mix(t.Text, 0.25))), style.Focused(style.BorderColor(t.Focus)))
-			a.themeControl(input.Element)
-			input.Label(label).Range(lo, hi, value).Step(step)
+	radius := max(float32(0), t.Radius-1)
+	arrow := func(button ui.Element, icon *ui.SVG) {
+		button.Style(style.Position(style.Absolute), style.Right(1), style.Width(t.Space(3.5)+1), style.Padding(0),
+			style.Background(style.Transparent), style.TextColor(style.Transparent), style.BorderColor(border))
+		button.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			color := t.Text
+			if p.Disabled() {
+				color = t.TextMuted
+			}
+			size := t.Space(2.5)
+			p.Icon(icon, ui.Rect{X: r.X + (r.W-size)/2, Y: r.Y + (r.H-size)/2, W: size, H: size}, color)
 		})
-		ui.Row().Style(style.Position(style.Absolute), style.Top(1), style.Bottom(1), style.Right(1), style.Width(t.Space(3.5)+1), style.Align(style.Stretch)).Children(func() {
-			ui.Box().Style(style.Width(1), style.NoShrink(true), style.Background(border))
-			ui.Column().Style(style.Width(style.Fill)).Children(func() {
-				button := func(up bool) {
-					radius := max(float32(0), t.Radius-1)
-					b := ui.ButtonBase().Style(style.Width(style.Fill), style.Height(0), style.Grow(1), style.Padding(0), style.Hover(style.Background(t.SurfaceHover)), style.Pressed(style.Background(t.SurfacePressed)))
-					icon := icoChevron
-					if up {
-						icon = icoChevronUp
-						b.Style(style.Radius(0, radius, 0, 0)).Label("Increase").Disabled(func() bool { return value.Get() >= hi }).OnClick(func() { advance(step) })
-					} else {
-						b.Style(style.Radius(0, 0, radius, 0)).Label("Decrease").Disabled(func() bool { return value.Get() <= lo }).OnClick(func() { advance(-step) })
-					}
-					b.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						color := t.Text
-						if p.Disabled() {
-							color = t.TextMuted
-						}
-						size := t.Space(2.5)
-						p.Icon(icon, ui.Rect{X: r.X + (r.W-size)/2, Y: r.Y + (r.H-size)/2, W: size, H: size}, color)
-					})
-				}
-				button(true)
-				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(border))
-				button(false)
-			})
-		})
-	})
-	return group
+	}
+	arrow(group.Increase().Style(style.Top(1), style.Bottom(style.Percent(50)), style.Radius(0, radius, 0, 0), style.BorderWidth(0, 0, 1, 1)), icoChevronUp)
+	arrow(group.Decrease().Style(style.Top(style.Percent(50)), style.Bottom(1), style.Radius(0, 0, radius, 0), style.BorderWidth(0, 0, 0, 1)), icoChevron)
+	return group.Element
 }
 
 // themeSegmented 按选项实际宽度过渡玻璃滑块，跟随系统减少动态效果设置

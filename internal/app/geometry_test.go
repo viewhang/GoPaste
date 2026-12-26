@@ -165,11 +165,17 @@ func TestBarResizeScrollAnchor(t *testing.T) {
 			x = a.strip.MaxX()
 		}
 		a.scrollStrip(x)
+		if got := a.stripOffset(); got != x {
+			t.Fatalf("布局前未按滚动目标挂载卡片：得到 %v，期望 %v", got, x)
+		}
 		tt.Frame()
 		for _, h := range []float32{244, 280, 364, 418, 340, 256, barHeight} {
 			tt.Resize(1180, h)
 			tt.Frame()
 			got := a.strip.X()
+			if a.stripOffset() != got {
+				t.Fatal("布局后卡片与实际滚动位置不同步")
+			}
 			if atEnd {
 				if got != a.strip.MaxX() || !tt.HasText("item-119") {
 					t.Fatalf("高度 %v 时末条离开视口，位置 %v，上限 %v", h, got, a.strip.MaxX())

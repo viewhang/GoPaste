@@ -68,9 +68,16 @@ func visibleCards(offset, width, cardWidth float32, n int) (first, last int) {
 	return
 }
 
-// scrollStrip 同时更新要显示的卡片范围和下次布局的滚动位置
+// stripOffset 在布局前按滚动目标挂载卡片，布局完成后以实际偏移为准
+func (a *App) stripOffset() float32 {
+	if x, _, pending := a.strip.Target(); pending {
+		return x
+	}
+	return a.strip.X()
+}
+
+// scrollStrip 设置贴底长条的横向滚动目标
 func (a *App) scrollStrip(x float32) {
-	a.stripOffset.Set(x)
 	a.strip.ScrollTo(x, 0)
 }
 
@@ -83,12 +90,11 @@ func (a *App) barStrip(p palette) {
 		// 横向滚动时在同一帧挂载目标卡片并更新容器偏移
 		scroll.OnScroll(func(ev ui.ScrollEvent) bool {
 			if ev.DX != 0 {
-				a.scrollStrip(max(0, min(a.stripOffset.Peek()+ev.DX, a.strip.MaxX())))
+				a.scrollStrip(max(0, min(a.stripOffset()+ev.DX, a.strip.MaxX())))
 				return true
 			}
 			return false
 		})
-		ui.Watch(a.strip.X, func(offset, _ float32) { a.stripOffset.Set(offset) })
 		scroll.Children(func() {
 			cardWidth := ui.NewMemo(func() float32 {
 				width, _ := barCardDimensions(c.Size().Get().Height, a.preview.Get())
@@ -96,7 +102,7 @@ func (a *App) barStrip(p palette) {
 			})
 			// 按首张卡片的位置换算偏移，避免缩放时扫过无关记录并重复加载图片
 			ui.Watch(cardWidth.Get, func(width, previous float32) {
-				x := a.stripOffset.Peek()
+				x := a.stripOffset()
 				if previous == 0 || x == 0 {
 					return
 				}
@@ -114,7 +120,7 @@ func (a *App) barStrip(p palette) {
 				// 仅在可见区越过卡片边界时更新行，保留仍在范围内的卡片
 				type span struct{ first, last int }
 				visible := ui.NewMemo(func() span {
-					first, last := visibleCards(a.stripOffset.Get(), c.Size().Get().Width-36, width, len(a.vis.Get()))
+					first, last := visibleCards(a.stripOffset(), c.Size().Get().Width-36, width, len(a.vis.Get()))
 					return span{first, last}
 				})
 				ui.Row().Style(s.Width(func() float32 { return float32(len(a.vis.Get()))*step - cardGap }), s.Gap(cardGap), s.Align(s.Center)).Children(func() {

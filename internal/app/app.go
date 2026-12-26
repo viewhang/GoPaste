@@ -89,8 +89,6 @@ type App struct {
 	search            ui.Element
 	list              *ui.ListElement[store.RecordRef, string]
 	strip, listScroll *ui.ScrollState
-	// stripOffset 在键盘跳转时提前挂载目标卡片，滚动后与实际位置同步
-	stripOffset *ui.Signal[float32]
 	// pasteAnchor 只跟随当前选中项或预览的屏幕位置
 	pasteAnchor ui.Element
 	// pasteTarget 在呼出面板前记录原应用，重新呼出时取消尚未发送的粘贴
@@ -201,7 +199,6 @@ func NewApp() *App {
 		hintOpen:             ui.NewSignal(false),
 		listScroll:           ui.NewScrollState(),
 		strip:                ui.NewScrollState(),
-		stripOffset:          ui.NewSignal(float32(0)),
 		later:                func(fn func()) { ui.Current().Post(fn) },
 	}
 }
