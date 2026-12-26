@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -20,17 +19,18 @@ import (
 	"gopaste/internal/types"
 )
 
-// pollInterval 控制剪贴板变化的检测间隔
-const pollInterval = 300 * time.Millisecond
-
-// Watcher 轮询剪贴板变化并保存通过排除规则的新内容
+// Watcher 监听剪贴板变化并串行保存通过排除规则的新内容
 type Watcher struct {
 	st       *store.Store
 	onChange func(*types.Record)
 	onError  func(error)
-	// ticker 在暂停时停止，恢复时从新的剪贴板基线开始轮询
-	ticker *time.Ticker
-	paused bool
+	// wake 只合并待检查信号，采集线程始终读取当前剪贴板
+	wake chan struct{}
+	// stop 取消当前系统监听，退出后不再响应电源状态变化
+	stop   func()
+	closed bool
+	// paused 由用户控制，休眠与锁屏独立于用户的暂停设置
+	paused, suspended, locked bool
 
 	mu    sync.Mutex
 	last  int64
@@ -38,16 +38,19 @@ type Watcher struct {
 	// iconOrder 与 iconBytes 按加入顺序限制采集器持有的来源图标
 	iconOrder []string
 	iconBytes int
-	// done 在轮询退出后关闭，同一采集器只启动一次
+	// done 在采集退出后关闭，同一采集器只启动一次
 	done chan struct{}
 }
 
-// New 创建剪贴板采集器并在轮询线程回调记录变化或保存错误
+// New 创建剪贴板采集器并在采集线程回调记录变化或保存错误
 func New(st *store.Store, onChange func(*types.Record), onError func(error)) *Watcher {
-	return &Watcher{st: st, onChange: onChange, onError: onError, icons: map[string][]byte{}}
+	return &Watcher{
+		st: st, onChange: onChange, onError: onError,
+		wake: make(chan struct{}, 1), icons: map[string][]byte{},
+	}
 }
 
-// Start 在主线程初始化来源跟踪，返回取消后轮询结束的信号
+// Start 在主线程建立来源基线，取消后停止监听并通知采集结束
 func (w *Watcher) Start(ctx context.Context) <-chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -56,54 +59,94 @@ func (w *Watcher) Start(ctx context.Context) <-chan struct{} {
 	}
 	w.done = make(chan struct{})
 	w.last, _ = native.ClipboardSource()
-	w.ticker = time.NewTicker(pollInterval)
-	if w.st != nil && w.st.Settings().Paused {
-		w.paused = true
-		w.ticker.Stop()
-	}
+	w.paused = w.st != nil && w.st.Settings().Paused
+	w.watchLocked()
 
 	go func() {
 		defer close(w.done)
-		defer w.ticker.Stop()
 		for ctx.Err() == nil {
 			select {
 			case <-ctx.Done():
-				return
-			case <-w.ticker.C:
+			case <-w.wake:
 				w.poll(ctx)
 			}
+		}
+		// Windows 注销监听可能需要主线程，释放锁后再等待
+		w.mu.Lock()
+		w.closed = true
+		stop := w.stop
+		w.stop = nil
+		w.mu.Unlock()
+		if stop != nil {
+			stop()
 		}
 	}()
 	return w.done
 }
 
-// SetPaused 在主线程同步暂停状态，恢复时跳过暂停期间的剪贴板内容
+// watchLocked 在主线程持锁切换系统监听，不改变上一次处理过的变化计数
+func (w *Watcher) watchLocked() {
+	if w.stop != nil {
+		w.stop()
+		w.stop = nil
+	}
+	if w.done == nil || w.closed || w.paused || w.suspended {
+		return
+	}
+	w.stop = watchClipboard(w.last, w.locked, w.Check)
+	// 检查注册期间的变化，避免新监听将刚发生的复制作为初始状态
+	if native.ChangeCount() != w.last {
+		w.Check()
+	}
+}
+
+// Check 请求立即检查剪贴板，系统回调和面板呼出都无需等待后台写库
+func (w *Watcher) Check() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+// SetPaused 只在用户恢复记录时重置基线，跳过暂停期间的复制
 func (w *Watcher) SetPaused(paused bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.paused == paused || w.ticker == nil {
+	if w.paused == paused || w.done == nil {
 		return
 	}
 	w.paused = paused
-	if paused {
-		w.ticker.Stop()
-		return
+	if !paused {
+		w.last = native.ChangeCount()
 	}
-	w.last = native.ChangeCount()
-	w.ticker.Reset(pollInterval)
+	w.watchLocked()
 }
 
-// poll 仅在变化时读取内容与设置，空闲轮询无需复制排除规则
-func (w *Watcher) poll(ctx context.Context) {
-	change := native.ChangeCount()
+// SetSuspended 休眠时停止监听，唤醒后保留上次计数并立即检查
+func (w *Watcher) SetSuspended(suspended bool) {
 	w.mu.Lock()
-	if w.paused || change == w.last {
-		w.mu.Unlock()
-		return
+	defer w.mu.Unlock()
+	if w.suspended != suspended {
+		w.suspended = suspended
+		w.watchLocked()
+	} else if !suspended {
+		w.Check()
 	}
-	w.last = change
-	w.mu.Unlock()
-	rec, err := w.captureClipboard(ctx, change)
+}
+
+// SetLocked 切换 macOS 锁屏检测间隔，切换前后沿用同一条采集基线
+func (w *Watcher) SetLocked(locked bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.locked != locked {
+		w.locked = locked
+		w.watchLocked()
+	}
+}
+
+// poll 串行处理采集结果和存储错误
+func (w *Watcher) poll(ctx context.Context) {
+	rec, err := w.captureClipboard(ctx)
 	if ctx.Err() != nil {
 		return
 	}
@@ -122,18 +165,24 @@ func (w *Watcher) poll(ctx context.Context) {
 }
 
 // captureClipboard 在主线程读取同一次剪贴板变化的来源与内容快照
-func (w *Watcher) captureClipboard(ctx context.Context, change int64) (*types.Record, error) {
+func (w *Watcher) captureClipboard(ctx context.Context) (*types.Record, error) {
 	var data transfer.Data
 	var app native.App
 	var err error
 	mygo.RunOnMain(func() {
-		if ctx.Err() != nil {
+		// 直接使用来源快照中的变化计数去重，避免跨线程重复查询
+		w.mu.Lock()
+		if ctx.Err() != nil || w.paused || w.suspended {
+			w.mu.Unlock()
 			return
 		}
-		current, source := native.ClipboardSource()
-		if current != change {
+		change, source := native.ClipboardSource()
+		if change == w.last {
+			w.mu.Unlock()
 			return
 		}
+		w.last = change
+		w.mu.Unlock()
 		app = source
 		formats := mygo.Clipboard.Formats()
 		settings := w.st.Settings()
@@ -147,6 +196,7 @@ func (w *Watcher) captureClipboard(ctx context.Context, change int64) (*types.Re
 				ownClipboardFormat, "org.nspasteboard.ConcealedType", "ExcludeClipboardContentFromMonitorProcessing")
 		}
 		if native.ChangeCount() != change {
+			w.Check()
 			data, err = transfer.Data{}, nil
 		}
 	})
@@ -158,6 +208,9 @@ func (w *Watcher) captureClipboard(ctx context.Context, change int64) (*types.Re
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(data.Items()) == 0 {
+		return nil, nil
 	}
 	return w.capture(data, app)
 }

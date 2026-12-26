@@ -261,7 +261,6 @@ func (a *App) ready() {
 	a.place(true)
 	// 先处理关机期间已到期的暂停，再按最新状态启动剪贴板监听
 	a.syncPauseTimer()
-	mygo.Power.OnResume(a.syncPauseTimer)
 	a.setUpTray()
 
 	a.watch = clip.New(st, func(rec *types.Record) {
@@ -285,6 +284,16 @@ func (a *App) ready() {
 		})
 	})
 	a.watchDone = a.watch.Start(a.ctx)
+	mygo.Power.OnSuspend(func() { a.watch.SetSuspended(true) })
+	mygo.Power.OnResume(func() {
+		// 先处理休眠中到期的暂停，再恢复系统监听
+		a.syncPauseTimer()
+		a.watch.SetSuspended(false)
+	})
+	if isDarwin {
+		mygo.Power.OnLockScreen(func() { a.watch.SetLocked(true) })
+		mygo.Power.OnUnlockScreen(func() { a.watch.SetLocked(false) })
+	}
 
 	a.scheduleLinkPreviews()
 	a.applyHotkey()
@@ -611,6 +620,8 @@ func (a *App) show() {
 		return
 	}
 	a.pendingPaste = nil
+	// 呼出面板时立即检查刚刚复制的内容
+	a.watch.Check()
 	a.pasteTarget = native.PasteTarget()
 	a.hidden.Set(false)
 	a.reload()

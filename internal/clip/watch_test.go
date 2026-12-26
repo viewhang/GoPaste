@@ -14,7 +14,7 @@ import (
 	"gopaste/internal/types"
 )
 
-// TestWatcherCancellation 验证重复启动共用一次轮询且取消后能收到结束信号
+// TestWatcherCancellation 验证重复启动共用一个监听，退出后电源事件不会重启监听
 func TestWatcherCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -30,6 +30,47 @@ func TestWatcherCancellation(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("取消后采集线程未结束")
+	}
+	w.SetSuspended(true)
+	w.SetSuspended(false)
+	if w.stop != nil {
+		t.Fatal("退出后重新注册了剪贴板监听")
+	}
+}
+
+// TestWatcherPowerTransitions 只检查监听状态与变化信号，不启动读取剪贴板内容的线程
+func TestWatcherPowerTransitions(t *testing.T) {
+	w := New(nil, nil, nil)
+	w.done = make(chan struct{})
+	defer w.SetPaused(true)
+	// 用无效计数模拟尚未采集的复制，休眠和锁屏均不能将它当作已处理
+	w.last = -1
+	w.SetSuspended(true)
+	w.SetLocked(true)
+	if w.stop != nil || len(w.wake) != 0 {
+		t.Fatal("休眠期间不应启动监听或请求采集")
+	}
+	w.SetSuspended(false)
+	if w.stop == nil || w.last != -1 || len(w.wake) != 1 {
+		t.Fatal("唤醒后未保留上次计数并检查复制")
+	}
+	<-w.wake
+	w.SetLocked(false)
+	w.Check()
+	w.Check()
+	if w.stop == nil || w.last != -1 || len(w.wake) != 1 {
+		t.Fatal("解锁和面板呼出应保留上次计数并合并待检查信号")
+	}
+	<-w.wake
+	w.SetPaused(true)
+	w.SetSuspended(true)
+	w.SetSuspended(false)
+	if w.stop != nil || len(w.wake) != 0 {
+		t.Fatal("系统唤醒不应解除用户暂停")
+	}
+	w.SetPaused(false)
+	if w.stop == nil || w.last == -1 {
+		t.Fatal("恢复记录时应重置基线并重新监听")
 	}
 }
 
