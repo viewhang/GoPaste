@@ -37,7 +37,7 @@ func (a *App) previewPane(p palette) {
 	})
 }
 
-// previewHead 显示预览记录的类型、摘要与关闭入口
+// previewHead 显示预览记录的类型、摘要、备注与关闭入口
 func (a *App) previewHead(p palette, r *types.Record) {
 	kc := p.muted
 	ui.Row().Style(style.Padding(9, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -55,6 +55,9 @@ func (a *App) previewHead(p palette, r *types.Record) {
 		ui.Text(fullTime(r.CreatedAt)).Style(style.FontSize(10), style.TextColor(p.faint))
 		a.iconButton(p, icoClose, locales.ClosePreview(), a.closePreview)
 	})
+	if r.Note != "" {
+		ui.Box().Style(style.Padding(0, 12, 9)).Children(func() { noteLine(p, r) })
+	}
 }
 
 // previewMeta 按当前语言返回预览记录的摘要
@@ -137,7 +140,8 @@ func (a *App) previewBody(p palette, r *types.Record) {
 			})
 		})
 	case types.KindLink:
-		body.Style(style.Padding(12), style.Gap(10)).Children(func() {
+		// 链接预览图与备注同时显示时，允许滚动到打开链接的按钮
+		body.Style(style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).Children(func() {
 			if b := a.previewBitmap(r.PreviewImage, max(w-24, 150)); b != nil {
 				ui.Box().Style(style.Height(150), style.Radius(8), style.Overflow(style.Clip)).Children(func() {
 					ui.Image(b).Fit(ui.Cover).Style(style.Width(style.Fill), style.Height(style.Fill))
@@ -154,22 +158,25 @@ func (a *App) previewBody(p palette, r *types.Record) {
 			})
 		})
 	case types.KindColor:
-		body.Style(style.Padding(12), style.Gap(8)).Children(func() {
-			ui.Box().Style(style.Grow(1), style.Radius(10), style.Background(style.Hex(r.Color)), style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: style.RGBA(0, 0, 0, 0.18), Inset: true}))
-			for _, option := range colorPasteFormats {
-				val := ColorString(r.Color, strings.ToLower(option.label))
-				rowEl := ui.Row().Style(style.Padding(7, 10), style.Radius(7), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).Focusable().Tooltip(locales.PasteAs() + " " + option.label)
-				rowEl.Style(style.BorderWidth(1), style.BorderColor(p.border))
-				rowEl.Style(style.Hover(style.Background(p.hover)))
-				rowEl.Children(func() {
-					ui.Text(option.label).Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.TextColor(p.muted), style.Width(30))
-					ui.Text(val).Style(style.FontSize(12), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
-					ui.Icon(icoClipboard).Style(style.Width(11), style.Height(11), style.TextColor(p.faint))
-				})
-				rowEl.OnClick(func() {
-					a.later(func() { a.pasteAs(r, option.format) })
-				})
-			}
+		body.Style(style.Padding(8, 12), style.Gap(8)).Children(func() {
+			// 小面板显示备注后仍保留色块，只滚动放不下的颜色格式
+			ui.Box().Style(style.Grow(1), style.MinHeight(20), style.Radius(10), style.Background(style.Hex(r.Color)), style.Shadow(style.BoxShadow{X: 0, Y: 0, Blur: 0, Spread: 1, Color: style.RGBA(0, 0, 0, 0.18), Inset: true}))
+			ui.ScrollView().Style(style.Gap(8), style.Shrink(1)).Children(func() {
+				for _, option := range colorPasteFormats {
+					val := ColorString(r.Color, strings.ToLower(option.label))
+					rowEl := ui.Row().Style(style.Padding(7, 10), style.Radius(7), style.Gap(10), style.Align(style.Center), style.Cursor(style.CursorPointer)).Focusable().Tooltip(locales.PasteAs() + " " + option.label)
+					rowEl.Style(style.BorderWidth(1), style.BorderColor(p.border))
+					rowEl.Style(style.Hover(style.Background(p.hover)))
+					rowEl.Children(func() {
+						ui.Text(option.label).Style(style.FontSize(9.5), style.FontWeight(style.Bold), style.TextColor(p.muted), style.Width(30))
+						ui.Text(val).Style(style.FontSize(12), style.TextColor(p.text), style.Grow(1), style.SingleLine(true))
+						ui.Icon(icoClipboard).Style(style.Width(11), style.Height(11), style.TextColor(p.faint))
+					})
+					rowEl.OnClick(func() {
+						a.later(func() { a.pasteAs(r, option.format) })
+					})
+				}
+			})
 		})
 	case types.KindFile:
 		body.Style(style.Padding(12)).Children(func() {
@@ -234,7 +241,7 @@ func (a *App) previewBody(p palette, r *types.Record) {
 	}
 }
 
-// previewFoot 显示预览记录的粘贴、文本编辑与删除入口
+// previewFoot 显示预览记录的粘贴、正文与备注编辑及删除入口
 func (a *App) previewFoot(p palette, r *types.Record) {
 	ui.Row().Style(style.Padding(8, 12), style.Gap(7), style.Align(style.Center), style.BorderColor(p.hair), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		a.themePrimaryButton(locales.Paste()).OnClick(func() {
@@ -243,6 +250,7 @@ func (a *App) previewFoot(p palette, r *types.Record) {
 		if editableText(r) {
 			a.themeButton(locales.EditText()).OnClick(func() { a.editText(r) })
 		}
+		a.themeButton(noteAction(r)).OnClick(func() { a.editNote(r) })
 		ui.Spacer()
 		a.iconButton(p, icoTrash, locales.DeleteRecord(), func() { a.later(func() { a.remove(r) }) }).Style(style.TextColor(p.danger))
 	})

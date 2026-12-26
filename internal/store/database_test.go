@@ -12,6 +12,41 @@ import (
 	"gopaste/internal/types"
 )
 
+// TestRecordNotePersistence 验证备注在移动列表、重启和重复采集后保留，搜索与智能规则匹配完整备注
+func TestRecordNotePersistence(t *testing.T) {
+	s := storageTest(t, 1)
+	phone := &types.Record{Kind: types.KindText, Text: "13800000001"}
+	first := captureTest(t, s, phone, nil, nil)
+	note := strings.Repeat("备注", 260) + "客户Alice"
+	if _, ok := s.Update(first.ID, func(r *types.Record) { r.Note = note }); !ok {
+		t.Fatal("保存备注失败")
+	}
+	if _, ok := s.Update(first.ID, func(r *types.Record) { r.ListID = "work" }); !ok {
+		t.Fatal("移动到列表失败")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := openTestStore(s.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	got, merged, err := reopened.Capture(phone, nil, nil)
+	if err != nil || !merged || got.ID != first.ID || got.Hash != first.Hash || got.Note != note || got.ListID != "work" {
+		t.Fatalf("重复采集未保留原记录与整理信息：%v", err)
+	}
+	rows, err := reopened.Summaries([]string{got.ID})
+	if err != nil || len(rows) != 1 || rows[0].Note != summaryText(note) || reopened.byID[got.ID].Note != "" {
+		t.Fatal("卡片摘要或常驻索引保留了过长的备注")
+	}
+	tab := types.Tab{Smart: true, Rules: []types.ListRule{{Field: types.RuleKeyword, Value: "客户"}}}
+	refs, err := reopened.IDs(tab, "alice")
+	if err != nil || len(refs) != 1 || refs[0].ID != first.ID {
+		t.Fatal("未匹配摘要之外的备注")
+	}
+}
+
 // TestDatabaseMigrationAndSummaries 验证迁移原文、分页摘要、完整检索和重启后的顺序
 func TestDatabaseMigrationAndSummaries(t *testing.T) {
 	dir := t.TempDir()

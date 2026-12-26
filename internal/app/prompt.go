@@ -8,15 +8,16 @@ import (
 	"gopaste/internal/types"
 )
 
-// promptState 保存列表表单或文本草稿及其校验结果
+// promptState 保存列表、备注或正文编辑表单及其校验结果
 type promptState struct {
-	title  func() string
-	label  func() string
-	value  string
-	okText func() string
-	err    *ui.Signal[string]
-	tab    *types.Tab
-	draft  *textDraft
+	title      func() string
+	label      func() string
+	value      string
+	okText     func() string
+	err        *ui.Signal[string]
+	tab        *types.Tab
+	noteRecord *types.Record
+	draft      *textDraft
 }
 
 // promptOverlay 在两种面板和主题中显示编辑表单，取消时丢弃草稿
@@ -37,13 +38,15 @@ func (a *App) promptOverlay(p palette) {
 				}
 				if ps.draft != nil {
 					card.Style(s.Width(func() float32 { return min(640, c.Size().Get().Width-24) }), s.Height(func() float32 { return min(460, c.Size().Get().Height-16) }))
+				}
+				if ps.draft != nil || ps.noteRecord != nil {
 					card.OverlayShortcut(ui.Cmd, ui.KeyS, a.acceptPrompt)
 				}
 				card.Children(func() {
 					if ps.draft != nil {
 						a.textEditor(p, ps.draft)
 					} else {
-						a.tabForm(p, ps)
+						a.inputForm(p, ps)
 					}
 					ui.Show(func() bool { return ps.err.Get() != "" }, func() {
 						ui.Text(ps.err).Style(s.FontSize(11), s.TextColor(p.danger))
@@ -62,16 +65,26 @@ func (a *App) promptOverlay(p palette) {
 	})
 }
 
-// tabForm 显示可滚动的列表名称与智能规则表单
-func (a *App) tabForm(p palette, ps *promptState) {
+// inputForm 共用单行输入框，备注表单显示目标记录，智能列表附加规则编辑器
+func (a *App) inputForm(p palette, ps *promptState) {
 	c := ui.Current()
 	ui.Text(ps.title()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(p.text))
 	ui.ScrollView().Style(s.Shrink(1), s.MaxHeight(func() float32 { return c.Size().Get().Height - 126 })).Children(func() {
 		ui.Column().Style(s.Gap(8)).Children(func() {
-			ui.Text(ps.label()).Style(s.FontSize(11), s.TextColor(p.muted))
-			name := ui.NewSignal(ps.value)
-			a.themeTextInput(name).OnChange(func() { ps.value = name.Peek() }).OnSubmit(a.acceptPrompt).Label(locales.InputLabel(ps.label())).AutoFocus()
-			if ps.tab.Smart {
+			label := ps.label()
+			if ps.noteRecord != nil {
+				label = recordTitle(ps.noteRecord)
+			}
+			ui.Text(label).Style(s.FontSize(11), s.TextColor(p.muted), s.SingleLine(true))
+			value := ui.NewSignal(ps.value)
+			a.themeTextInput(value).OnChange(func() { ps.value = value.Peek() }).OnSubmit(a.acceptPrompt).Label(locales.InputLabel(ps.label())).AutoFocus()
+			if ps.noteRecord != nil {
+				hint := locales.NoteHint()
+				if ps.noteRecord.Note != "" {
+					hint = locales.RemoveNoteHint()
+				}
+				ui.Text(hint).Style(s.FontSize(11), s.TextColor(p.muted))
+			} else if ps.tab.Smart {
 				a.listRules(ps)
 			}
 		})
@@ -85,9 +98,12 @@ func (a *App) acceptPrompt() {
 		return
 	}
 	var err error
-	if ps.draft != nil {
+	switch {
+	case ps.draft != nil:
 		err = a.saveText(ps.draft)
-	} else {
+	case ps.noteRecord != nil:
+		err = a.saveNote(ps.noteRecord, ps.value)
+	default:
 		err = a.saveTab(*ps.tab, ps.value)
 	}
 	if err != nil {

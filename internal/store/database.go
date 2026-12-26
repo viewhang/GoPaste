@@ -171,6 +171,7 @@ func encodeRecord(r *types.Record) (recordRow, error) {
 	}
 	summary := *r
 	summary.Text = summaryText(r.Text)
+	summary.Note = summaryText(r.Note)
 	summary.HTML = ""
 	summary.Title = summaryText(r.Title)
 	summary.URL = summaryText(r.URL)
@@ -181,6 +182,9 @@ func encodeRecord(r *types.Record) (recordRow, error) {
 		return recordRow{}, err
 	}
 	fields := []string{r.Text, r.Title, r.URL, r.Color, r.Source.AppName}
+	if r.Note != "" {
+		fields = append(fields, r.Note)
+	}
 	extensions := []string{}
 	if r.Kind == types.KindImage {
 		extensions = append(extensions, strings.ToLower(r.ImageFormat))
